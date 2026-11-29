@@ -605,6 +605,20 @@ always one of three things and none of them used to be visible:
   turns that line into a warning and is named here with its status and payload
   size, because "my last game never reached my other device" is what it looks
   like from the outside.
+- **History not loading** — each collection is read on its own, and the play
+  history is by far the largest. If it alone fails to load, the rest still do; that
+  used to leave the line reading "Synced" on a device that simply never saw the new
+  games. It's a warning now, the unreadable collection is named with its status
+  instead of a count, and the sync is retried.
+- **This device's storage is full** — a finished game carries its whole move log
+  (about 5 KB written out plainly) and `localStorage` holds roughly 5 MB, half
+  that on iOS. A long history stopped fitting, and the device that filled up went
+  on showing the games it already had while every other device kept counting. The
+  history is now **stored compactly on the device** (a move is one short array, a
+  grid one 81-character string — about a third of the size; the cloud copy and
+  backup files are unchanged plain JSON). And if a write still can't fit, the
+  device keeps the full set in memory for the session, so it shows the right
+  totals whenever it can reach the store, and says here that it can't keep a copy.
 
 It also names the **newest game on this device against the newest in the store**,
 which is the fork when a game goes missing: if this device's newest isn't in the

@@ -1055,6 +1055,13 @@
       let profile = null;
       try { profile = JSON.parse(localStorage.getItem(PROFILE_KEY)) || null; } catch {}
       let STORE_KEY, STATS_KEY, ACTIVE_KEY, TARGETS_KEY, NYT_ARCHIVE_KEY, ABANDON_KEY, ABANDON_SINCE_KEY;
+      // What this device was asked to store and couldn't (key → the list). Held in memory so the rest
+      // of the session still works from the full set — a device that can't *keep* your history can
+      // still show it, as long as it can fetch it — and so the sync line can say so instead of
+      // reading "Synced" over a count that's short. Up here with the keys because lsGet/lsSet read
+      // these during load, before the storage section further down has run.
+      const unsaved = new Map();
+      const MOVE_KEYS = new Set(["t", "dt", "r", "c", "n", "correct", "tech", "hinted"]);
       function applyProfileKeys() {
         const suffix = profile && profile.id ? ":" + profile.id : "";
         STORE_KEY = "sudoku-coach:games" + suffix;
@@ -3334,7 +3341,11 @@
           rows.push(`<span class="k">The API replies 501, so every device keeps its own data and nothing can cross between them — this is not something the app can fix from here. In Vercel: <b>Storage → Create / Connect Database → Upstash Redis</b>, connect it to this project, then redeploy.</span>`);
         } else if (lib.status === 200) {
           rows.push(`<b>☁ Store connected.</b> <span class="k">Reading as ${who}.</span>`);
-          rows.push(`<span class="k">Cloud holds <b>${lib.n}</b> saved · <b>${st.n}</b> played · <b>${act.n}</b> in progress. This device has <b>${lsGet(STORE_KEY).length}</b> saved · <b>${lsGet(STATS_KEY).length}</b> played.</span>`);
+          // A collection that wouldn't load is named with its status rather than printed as a count.
+          const held = (p) => p.status === 200 ? `<b>${p.n}</b>` : `<b style="color:var(--bad)">unreadable (${p.status ? "HTTP " + p.status : esc(p.err || "network error")})</b>`;
+          rows.push(`<span class="k">Cloud holds ${held(lib)} saved · ${held(st)} played · ${held(act)} in progress. This device has <b>${lsGet(STORE_KEY).length}</b> saved · <b>${lsGet(STATS_KEY).length}</b> played.</span>`);
+          if (st.status !== 200) rows.push(`<b style="color:var(--bad)">Your play history isn't loading from the cloud.</b> <span class="k">Games finished on your other devices can't reach this one until it does, so the totals here will run behind. Each device still has its own games saved.</span>`);
+          if (unsaved.size) rows.push(`<b style="color:var(--bad)">This device's storage is full.</b> <span class="k">It's showing your full history fetched from the cloud, but can't keep a copy — so offline, or after a restart with no connection, it will show fewer games than your other devices. Download a backup (⚙ → Backup &amp; restore), then free up this browser's site data.</span>`);
           // The counts alone can't say *which* copy is behind, and "my last game is missing" is a
           // question about the newest entry — so name it on both sides. If this device's newest game
           // is missing from the cloud, the upload is the problem; if the cloud's is missing here, the
@@ -3671,12 +3682,73 @@
       difficultyEl.addEventListener("change", syncActiveSavedGame);
       sourceEl.addEventListener("input", syncActiveSavedGame);
       const libraryPanel = document.getElementById("gameLibrary");
+      // ---- play history, stored compactly on the device ----
+      // A finished game carries its whole move log, and written out as objects that's about 5 KB a
+      // game. localStorage holds roughly 5 MB (half that where the browser counts two bytes a
+      // character, as iOS does), so a long history simply stops fitting — and the device that filled
+      // up went on showing the games it had while every other device kept counting. On disk a move is
+      // therefore one short array and a grid one 81-character string, about a third of the size.
+      // Only what's *stored here* is packed: the cloud copy, backup files and everything the rest of
+      // the app sees are the same plain objects as before. A game is packed only when every move is
+      // exactly the shape below, so unpacking gives back precisely what went in; anything else is
+      // left as it is.
+      function isCellIdx(x) { return Number.isInteger(x) && x >= 0 && x <= 8; }
+      function packGrid(g) {
+        if (!Array.isArray(g) || g.length !== 9) return null;
+        let out = "";
+        for (const row of g) {
+          if (!Array.isArray(row) || row.length !== 9) return null;
+          for (const v of row) { if (!Number.isInteger(v) || v < 0 || v > 9) return null; out += v; }
+        }
+        return out;
+      }
+      function unpackGrid(str) { return Array.from({ length: 9 }, (_, r) => Array.from(str.slice(r * 9, r * 9 + 9), Number)); }
+      function packGame(g) {
+        if (!g || typeof g !== "object" || g._p || !Array.isArray(g.moves)) return g;
+        const techs = [], rows = [];
+        for (const m of g.moves) {
+          if (!m || typeof m !== "object" || Array.isArray(m)) return g;
+          for (const k in m) if (!MOVE_KEYS.has(k)) return g;
+          if (!Number.isFinite(m.t) || !Number.isFinite(m.dt) || !isCellIdx(m.r) || !isCellIdx(m.c)
+            || !Number.isInteger(m.n) || m.n < 0 || m.n > 9 || typeof m.correct !== "boolean"
+            || !(m.tech === undefined || m.tech === null || typeof m.tech === "string")
+            || !(m.hinted === undefined || m.hinted === true)) return g;
+          let ti = m.tech === undefined ? -1 : m.tech === null ? -2 : techs.indexOf(m.tech);
+          if (typeof m.tech === "string" && ti < 0) ti = techs.push(m.tech) - 1;
+          rows.push([m.t, m.dt, m.r * 100 + m.c * 10 + m.n, (m.correct ? 1 : 0) | (m.hinted ? 2 : 0), ti]);
+        }
+        const out = { ...g, _p: 1, _t: techs, moves: rows };
+        const grid = packGrid(g.grid), sol = packGrid(g.solution);
+        if (grid !== null) out.grid = grid;
+        if (sol !== null) out.solution = sol;
+        return out;
+      }
+      function unpackGame(g) {
+        if (!g || typeof g !== "object" || !g._p) return g;
+        const { _p, _t, ...out } = g;
+        out.moves = (g.moves || []).map((a) => {
+          const m = { t: a[0], dt: a[1], r: Math.floor(a[2] / 100), c: Math.floor(a[2] / 10) % 10, n: a[2] % 10, correct: !!(a[3] & 1) };
+          if (a[4] >= 0) m.tech = (_t || [])[a[4]]; else if (a[4] === -2) m.tech = null;
+          if (a[3] & 2) m.hinted = true;
+          return m;
+        });
+        if (typeof g.grid === "string") out.grid = unpackGrid(g.grid);
+        if (typeof g.solution === "string") out.solution = unpackGrid(g.solution);
+        return out;
+      }
+      // (`unsaved` — what this device was asked to store and couldn't — is declared with the storage
+      // keys at the top of the script, since lsGet runs during load.)
       function lsGet(key) {
-        try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : []; } catch { return []; }
+        if (unsaved.has(key)) return unsaved.get(key).slice();
+        try {
+          const v = JSON.parse(localStorage.getItem(key));
+          if (!Array.isArray(v)) return [];
+          return key === STATS_KEY ? v.map(unpackGame) : v;
+        } catch { return []; }
       }
       let storageWarned = false;
       function lsSet(key, v) {
-        const json = JSON.stringify(v);
+        const json = JSON.stringify(key === STATS_KEY ? v.map(packGame) : v);
         let saved = false;
         for (let attempt = 0; attempt < 5 && !saved; attempt++) {
           try { localStorage.setItem(key, json); saved = true; }
@@ -3686,6 +3758,9 @@
           storageWarned = true;
           try { showExplain("Storage is full", "This device's browser storage is full, so the latest change may not have been saved here. Open Backup & restore to download a backup, then clear some space.", "bad"); } catch {}
         }
+        const was = unsaved.size;
+        if (saved) unsaved.delete(key); else unsaved.set(key, v);
+        if (unsaved.size !== was) { try { updateSyncStatus(); } catch {} }
         // Backup layer 3: every successful write to the library/stats also feeds the rolling local snapshots.
         if (saved && (key === STORE_KEY || key === STATS_KEY)) snapshotData();
         return saved;
@@ -3736,8 +3811,11 @@
         let snaps = []; try { snaps = JSON.parse(localStorage.getItem(backupKey()) || "[]"); } catch { return false; }
         const snap = snaps.find((s) => (s.library && s.library.length) || (s.stats && s.stats.length));
         if (!snap) return false;
+        // Snapshots copy what's on disk, so their history is in the packed form — unpack it before
+        // it's handed to the cloud, which only ever holds plain games.
+        const stats = (snap.stats || []).map(unpackGame);
         lsSet(STORE_KEY, snap.library || []); cloudSave("library", snap.library || []);
-        lsSet(STATS_KEY, snap.stats || []); cloudSave("stats", snap.stats || []);
+        lsSet(STATS_KEY, stats); cloudSave("stats", stats);
         return true;
       }
 
@@ -3864,7 +3942,11 @@
         const r = await fetch(`/api/games?collection=${collection}${profileParam()}`);
         if (r.status === 501) { cloudOn = false; cloudUnconfigured = true; return null; }
         if (!r.ok) throw new Error("sync unavailable");
-        cloudOn = true; cloudUnconfigured = false; return (await r.json()).games || [];
+        cloudOn = true; cloudUnconfigured = false;
+        const games = (await r.json()).games || [];
+        // The store holds plain games, but read it forgivingly: a packed one must never be taken
+        // for a game with no moves.
+        return collection === "stats" ? games.map(unpackGame) : games;
       }
       // Cloud writes are coalesced (latest state per collection wins) and retried with backoff,
       // so a transient network blip never leaves the cloud copy stale.
@@ -3961,6 +4043,18 @@
           const stuck = writeTrouble();
           if (stuck.length) {
             el.textContent = `⚠ This device's changes aren't uploading — tap for details`;
+            el.classList.add("off"); el.classList.remove("on");
+            return;
+          }
+          // Likewise a device that couldn't read part of the store, or has no room left to keep
+          // what it read: either way the numbers on it can't be trusted to match your other devices.
+          if (syncMissed.length) {
+            el.textContent = `⚠ Couldn't load your ${syncMissed.includes("stats") ? "play history" : syncMissed.join(" / ")} from the cloud — tap for details`;
+            el.classList.add("off"); el.classList.remove("on");
+            return;
+          }
+          if (unsaved.size) {
+            el.textContent = `⚠ This device's storage is full — tap for details`;
             el.classList.add("off"); el.classList.remove("on");
             return;
           }
@@ -4073,6 +4167,10 @@
       // whatever was true when it opened: play on your phone, and the website went on showing yesterday's
       // history until you happened to reload it.
       let syncing = false, syncRetry = 0, viewOpenedAt = 0;
+      // Collections the last sync couldn't read. Each one is pulled on its own and a failure used to
+      // be dropped on the floor: if the history alone wouldn't load — it's by far the largest — the
+      // rest still did, the line still read "Synced", and this device just never saw the new games.
+      let syncMissed = [];
       const SYNC_EVERY_MS = 5 * 60 * 1000, SYNC_MIN_GAP_MS = 20 * 1000;
       async function syncStores({ initial = false, retry = false } = {}) {
         if (syncing) return;
@@ -4082,6 +4180,7 @@
         syncing = true;
         const before = dataSignature();
         let reached = false;
+        const missed = [];
         try {
           try {
             // Deletes first, so this pass already knows about anything removed elsewhere.
@@ -4105,7 +4204,7 @@
               const merged = mergeForCloud("library", lsGet(STORE_KEY), cloud);
               lsSet(STORE_KEY, merged); cloudSave("library", merged);
             }
-          } catch {}
+          } catch { missed.push("library"); }
           try {
             const cloud = await cloudLoad("stats");
             if (cloud) {
@@ -4113,7 +4212,7 @@
               const merged = mergeForCloud("stats", lsGet(STATS_KEY), cloud);
               lsSet(STATS_KEY, merged); cloudSave("stats", merged);
             }
-          } catch {}
+          } catch { missed.push("stats"); }
           try {
             const cloud = await cloudLoad("abandoned");
             if (cloud) {
@@ -4121,7 +4220,7 @@
               const merged = mergeForCloud("abandoned", lsGet(ABANDON_KEY), cloud);
               lsSet(ABANDON_KEY, merged); cloudSave("abandoned", merged);
             }
-          } catch {}
+          } catch { missed.push("abandoned"); }
           try {
             // Sync the single in-progress game so it can be resumed on whichever device you pick up next.
             // Never while a game is on the board though: a background pull must not swap the puzzle out
@@ -4140,7 +4239,8 @@
           else snapshotData(); // keep a fresh baseline snapshot of the merged state
           syncChecked = true;
         }
-        if (reached) { lastSyncAt = Date.now(); syncRetry = 0; }
+        syncMissed = reached ? missed : [];
+        if (reached && !missed.length) { lastSyncAt = Date.now(); syncRetry = 0; }
         else if (!cloudUnconfigured) {
           // A launch that couldn't reach the cloud used to leave sync off for the rest of the session —
           // every game played after it stayed on that one device until the next reload. Retry instead.
