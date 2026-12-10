@@ -294,6 +294,8 @@
       /* the over-target section: its own tables, plus the per-game trail */
       .over-sub { font-size: 0.92rem; margin: 16px 0 8px; }
       .over-sub .k { color: var(--muted); font-weight: 400; }
+      /* The per-game trail under "Over your target pace" is folded away by default; tap to open it. */
+      .over-trail > summary { cursor: pointer; font-weight: 700; }
       table.grid td.over { color: var(--warn); font-weight: 600; white-space: nowrap; }
       .over-game { padding: 10px 12px; }
       .over-game-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
@@ -6798,7 +6800,8 @@
           <h4 class="over-sub">By technique</h4>${overTechTable(overTargetByTech(list))}<p class="hintline">Tap a technique for its worked example.</p>`;
       }
       // "All games" — the same cut across every game with a target, plus the per-game trail so you can
-      // see which techniques keep landing here and what they cost each time.
+      // see which techniques keep landing here and what they cost each time. The trail is collapsed
+      // by default: it's long and the summary above already carries the takeaway.
       function overTargetAllHTML(games) {
         const head = `<h3>Over your target pace</h3>`;
         const scored = games.map((g) => ({ g, list: overTargetMoves(g), pace: paceFor(g) })).filter((x) => x.pace);
@@ -6820,7 +6823,7 @@
         }
         return `${head}<div class="card"><b>${all.length}</b> move${all.length === 1 ? "" : "s"} over pace across ${scored.length} game${scored.length === 1 ? "" : "s"} with a target — <b>${fmtTime(spent)}</b> spent on them, <b>${fmtTime(lost)}</b> of it over.</div>
           ${overTechTable(byTech)}<p class="hintline">Ranked by the total time those moves took, most to least. Tap a row for a refresher.</p>
-          <h4 class="over-sub">Game by game <span class="k">(newest first)</span></h4>${trail}`;
+          <details class="over-trail"><summary class="over-sub">Game by game <span class="k">(newest first)</span></summary>${trail}</details>`;
       }
 
       // The "where you spend time" table, shared by both stats tabs. `hintsBy` counts the hints you
