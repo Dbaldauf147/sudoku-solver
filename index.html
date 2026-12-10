@@ -368,9 +368,6 @@
       .lib-tools label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.9rem; cursor: pointer; }
       .lib-tools .spacer { flex: 1; }
       .hintline { color: var(--muted); font-size: 0.8rem; margin: 6px 0 0; }
-      .spark { position: relative; height: 48px; margin: 8px 0 6px; }
-      .spark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-      .spark .sdot { position: absolute; width: 6px; height: 6px; margin: 0 0 -3px -3px; border-radius: 50%; }
       .chart-toggle { display: flex; gap: 8px; margin: 4px 0 12px; }
       .chart-toggle .ctog { flex: 1 1 0; text-align: center; font-size: 0.85rem; }
       .chart-toggle .ctog.on { background: var(--sel); border-color: var(--accent); color: var(--text); font-weight: 600; }
@@ -5330,26 +5327,6 @@
       function median(arr) { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
       function errorsIn(g) { return typeof g.errors === "number" ? g.errors : g.moves.filter((m) => !m.correct).length; }
       // ---- over-time trends ----
-      function sparkLine(points, color) {
-        // points: [{ v:number, label:string }] in chronological order (oldest → newest)
-        const n = points.length;
-        if (!n) return `<div class="spark"></div>`;
-        const vals = points.map((p) => p.v), max = Math.max(...vals), min = Math.min(...vals), span = max - min;
-        const xy = points.map((p, i) => ({
-          x: n === 1 ? 50 : (i / (n - 1)) * 100,
-          y: span ? 100 - ((p.v - min) / span) * 100 : 50,
-          p,
-        }));
-        const path = xy.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-        const svg = n > 1
-          ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none">
-               <polygon points="0,100 ${path} 100,100" fill="${color}" fill-opacity="0.12"></polygon>
-               <polyline points="${path}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></polyline>
-             </svg>`
-          : "";
-        const dots = xy.map(({ x, y, p }) => `<span class="sdot" style="left:${x}%;bottom:${(100 - y).toFixed(2)}%;background:${color}" title="${esc(p.label)}"></span>`).join("");
-        return `<div class="spark">${svg}${dots}</div>`;
-      }
       function trendNote(vals) {
         // compares the average of the earlier half against the later half (lower time = improving)
         if (vals.length < 2) return `<span class="trend flat">need a couple games for a trend</span>`;
@@ -5367,7 +5344,14 @@
         const pts = [];
         for (const g of chron) {
           const dts = g.moves.filter((m) => m.tech === tech).map((m) => m.dt);
-          if (dts.length) { const med = median(dts); pts.push({ v: med, label: `${new Date(g.startedAt).toLocaleDateString()} · ${fmtDt(med)}` }); }
+          if (dts.length) {
+            const med = median(dts), when = new Date(g.startedAt);
+            pts.push({
+              v: med, n: dts.length,
+              when: when.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+              label: `${when.toLocaleDateString()} · ${fmtDt(med)} per choice · ${dts.length} move${dts.length === 1 ? "" : "s"}${g.difficulty ? ` · ${g.difficulty}` : ""}`,
+            });
+          }
         }
         return pts;
       }
@@ -5402,7 +5386,9 @@
       // Every solved game of one difficulty, oldest → newest, at full size: a point per game, a
       // trailing average through them, and your overall average and best drawn across so a single
       // game reads against them instead of hanging in space.
-      function solveTimeChart(pts, color) {
+      // `opts` lets the technique trends reuse it: fmt formats the values, noun names what a point is.
+      function solveTimeChart(pts, color, opts = {}) {
+        const fmt = opts.fmt || fmtTime, noun = opts.noun || "solved game";
         const n = pts.length, vals = pts.map((p) => p.v);
         const avg = mean(vals), best = Math.min(...vals), worst = Math.max(...vals);
         const { W, H, padL, padR, padT, padB } = CHART;
@@ -5415,7 +5401,7 @@
         const sx = (i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
         const sy = (v) => padT + (1 - (v - lo) / (hi - lo)) * plotH;
         const ticks = [0, 1, 2, 3].map((i) => lo + ((hi - lo) * i) / 3);
-        const grid = chartGrid(ticks, sy, fmtTime);
+        const grid = chartGrid(ticks, sy, fmt);
 
         const path = pts.map((p, i) => `${sx(i).toFixed(1)},${sy(p.v).toFixed(1)}`).join(" ");
         const area = n > 1
@@ -5443,16 +5429,16 @@
           return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="${dash}"></line>`
             + `<text x="${W - padR - 2}" y="${(y + (anchorTop ? -4 : 10)).toFixed(1)}" text-anchor="end" font-size="9" font-weight="600" fill="${stroke}" ${HALO}>${esc(text)}</text>`;
         };
-        const avgLine = ref(avg, "var(--warn)", "5 3", `avg ${fmtTime(avg)}`, true);
+        const avgLine = ref(avg, "var(--warn)", "5 3", `avg ${fmt(avg)}`, true);
         // Skipped when best and average sit on top of each other, where two labels would collide.
-        const bestLine = Math.abs(sy(best) - sy(avg)) > 12 ? ref(best, "var(--ok)", "2 3", `best ${fmtTime(best)}`, false) : "";
+        const bestLine = Math.abs(sy(best) - sy(avg)) > 12 ? ref(best, "var(--ok)", "2 3", `best ${fmt(best)}`, false) : "";
 
         let xaxis = "";
         for (const i of [...new Set([0, n >> 1, n - 1])]) {
           xaxis += `<text x="${sx(i).toFixed(1)}" y="${(H - padB + 14).toFixed(1)}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="9" fill="var(--muted)">${esc(pts[i].when)}</text>`;
         }
-        xaxis += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="9" fill="var(--muted)">${n} solved game${n === 1 ? "" : "s"}, oldest → newest</text>`;
-        return `<svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Solve time per game, oldest to newest. Average ${esc(fmtTime(avg))}, best ${esc(fmtTime(best))}.">${grid}${area}${line}${roll}${dots}${avgLine}${bestLine}${xaxis}</svg>`;
+        xaxis += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="9" fill="var(--muted)">${n} ${noun}${n === 1 ? "" : "s"}, oldest → newest</text>`;
+        return `<svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(opts.aria || "Solve time per game")}, oldest to newest. Average ${esc(fmt(avg))}, best ${esc(fmt(best))}.">${grid}${area}${line}${roll}${dots}${avgLine}${bestLine}${xaxis}</svg>`;
       }
 
       // ---- avg time per move, by move position (used by the "Avg time per move" chart) ----
@@ -7095,19 +7081,20 @@
           ? `You take longest on <b style="color:${TECH_COLORS[focus.t]}">${esc(focus.t)}</b> placements (typically ${fmtDt(focus.med)}). Practice scanning for these earlier.${mistakes ? ` You've also made ${mistakes} mistake${mistakes > 1 ? "s" : ""} — slow down to verify before placing.` : ""}`
           : `Keep playing — after a few games I'll point out which technique slows you down most.`;
 
-        // technique time over time — per technique, one point per game that used it (median time per choice)
+        // technique time over time — a full chart for every technique you've used: one point per game
+        // that used it (your median time per choice for that technique in that game), oldest → newest.
         const techNames = [...new Set(allMoves.map((m) => m.tech))].filter((t) => t !== "Mistake");
         const techTrendRows = techNames
           .map((t) => ({ t, pts: techGameSeries(chron, t), total: allMoves.filter((m) => m.tech === t).length }))
-          .filter((r) => r.pts.length >= 2)
-          .sort((a, b) => b.total - a.total)
-          .slice(0, 6);
+          .filter((r) => r.pts.length)
+          .sort((a, b) => b.total - a.total);
         let techTrend = "";
         for (const r of techTrendRows) {
           const color = TECH_COLORS[r.t] || "#94a3b8";
-          techTrend += `<div class="card"><b style="color:${color}">${esc(r.t)}</b> · ${r.pts.length} games · ${trendNote(r.pts.map((p) => p.v))}
-            ${sparkLine(r.pts, color)}
-            <span class="k">median time per choice, oldest → newest</span></div>`;
+          const vals = r.pts.map((p) => p.v), recent = vals.slice(-5);
+          techTrend += `<div class="card"><b style="color:${color}">${esc(r.t)}</b> · ${r.pts.length} game${r.pts.length === 1 ? "" : "s"} · ${r.total} move${r.total === 1 ? "" : "s"} · ${trendNote(vals)}
+            ${solveTimeChart(r.pts, color, { fmt: fmtDt, noun: "game", aria: `${r.t}: median time per choice per game` })}
+            <span class="k">median time per choice · <b>${fmtDt(mean(vals))}</b> average · <b>${fmtDt(mean(recent))}</b> over your last ${recent.length} · <b>${fmtDt(Math.min(...vals))}</b> best · <b>${fmtDt(vals[vals.length - 1])}</b> most recent</span></div>`;
         }
         if (!techTrend) techTrend = '<div class="card">Once you\'ve played a technique across a couple of games, its trend will show here.</div>';
 
