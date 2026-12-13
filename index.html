@@ -391,6 +391,15 @@
       .lb-table input { background: #111; color: #fff; border: 1px solid #555; border-radius: 4px; padding: 4px 6px;
         font: inherit; width: 100%; min-width: 4.5em; }
       .lb-table td.lb-del { text-align: center; }
+      /* Easy / Medium / Hard share one width, so the heat-mapped columns read as a set rather than
+         sizing to whichever header or time happens to be longest. */
+      .lb-table th.lb-time { width: 19%; }
+      .lb-table.lb-view { table-layout: fixed; }
+      .lb-table.lb-view th:nth-child(1) { width: 14%; }
+      .lb-table.lb-view th:nth-child(2) { width: 12%; }
+      .lb-table.lb-view th:nth-child(3) { width: 23%; }
+      .lb-table.lb-view th.lb-time { width: 17%; }
+      .lb-table.lb-view td { overflow: hidden; text-overflow: ellipsis; }
       .lb-table .lb-name { min-width: 7em; }
       @media (max-width: 600px) {
         .lb-table { font-size: 0.78rem; }
@@ -398,6 +407,10 @@
         .lb-table th { font-size: 0.78rem; }
         .lb-table th .lb-sort { margin-left: 2px; }
         .lb-table .lb-medal { margin-left: 1px; }
+        .lb-table tr.lb-top td:first-child { padding-left: 7px !important; }
+        .lb-table tr.lb-r1 td:first-child { box-shadow: inset 3px 0 0 #d4af37; }
+        .lb-table tr.lb-r2 td:first-child { box-shadow: inset 3px 0 0 #c0c0c0; }
+        .lb-table tr.lb-r3 td:first-child { box-shadow: inset 3px 0 0 #cd7f32; }
         .lb-table input { min-width: 3.6em; padding: 4px; }
       }
       .lb-podium { display: flex; gap: 8px; margin: 4px 0 6px; }
@@ -3069,7 +3082,7 @@
             (time − average) ÷ standard deviation — and the three are added up. Below zero is faster than the group; the lowest total ranks first.</p>`;
         if (lbEditing) {
           leaderboardPanel.innerHTML = head + `<div class="lb-wrap"><table class="lb-table"><thead><tr>
-              <th>Soduker</th><th>Easy</th><th>Medium</th><th>Hard</th><th></th></tr></thead><tbody id="lbBody">` +
+              <th>Soduker</th><th class="lb-time">Easy</th><th class="lb-time">Medium</th><th class="lb-time">Hard</th><th></th></tr></thead><tbody id="lbBody">` +
             rows.map((r) => lbEditRow(r)).join("") + `</tbody></table></div>
             <p class="lb-msg" id="lbMsg">${esc(msg || "")}</p>
             <div class="lb-actions"><button id="lbAdd">+ Add sudoker</button><span style="flex:1"></span>
@@ -3093,14 +3106,14 @@
           leaderboardPanel.innerHTML = head +
             (podium.length ? `<div class="lb-podium">${podium.map((r) => `<div class="p ${cls[r.rank - 1]}"><div class="m">${medal[r.rank - 1]}</div>
               <div class="n">${esc(r.name)}</div><div class="z">Z ${r.z.toFixed(2)}</div></div>`).join("")}</div>` : "") +
-            `<div class="lb-wrap"><table class="lb-table"><thead><tr>${cols.map(([key, label]) =>
-              `<th data-k="${key}" title="Sort by ${label}">${label}<span class="lb-sort">${lbSort.key === key || (key === "rank" && lbSort.key === "z") ? (dir > 0 ? "▲" : "▼") : "☰"}</span></th>`).join("")}</tr></thead><tbody>` +
+            `<div class="lb-wrap"><table class="lb-table lb-view"><thead><tr>${cols.map(([key, label]) =>
+              `<th data-k="${key}"${LB_COLS.includes(key) ? ' class="lb-time"' : ""} title="Sort by ${label}">${label} <span class="lb-sort">${lbSort.key === key || (key === "rank" && lbSort.key === "z") ? (dir > 0 ? "▲" : "▼") : "☰"}</span></th>`).join("")}</tr></thead><tbody>` +
             (sorted.length ? sorted.map((r) => {
               const top = r.rank && r.rank <= 3;
               return `<tr class="${top ? `lb-top lb-r${r.rank}` : ""}">
                 <td>${r.z === null ? "—" : r.z.toFixed(2)}</td>
                 <td>${r.rank || "—"}${top ? `<span class="lb-medal">${medal[r.rank - 1]}</span>` : ""}</td>
-                <td>${esc(r.name)}</td>
+                <td title="${esc(r.name)}">${esc(r.name)}</td>
                 ${LB_COLS.map((c) => `<td class="${r[c] > 0 && r[c] === stat[c].min ? "lb-best" : ""}" style="${lbHeat(r[c], stat[c])}"${r[c] > 0 && r[c] === stat[c].min ? ' title="Fastest on this difficulty"' : ""}>${lbSecs(r[c])}</td>`).join("")}
               </tr>`;
             }).join("") : `<tr><td colspan="6">No one on the board yet — press Edit scores to add people.</td></tr>`) +
