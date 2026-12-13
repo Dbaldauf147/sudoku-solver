@@ -423,6 +423,17 @@
       .lb-podium .p.b { border-color: #cd7f32; box-shadow: inset 0 3px 0 #cd7f32; }
       .lb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
       .lb-msg { color: var(--bad); font-size: 0.85rem; min-height: 1em; margin: 4px 0; }
+      .lb-table tr.lb-row { cursor: pointer; }
+      .lb-table tr.lb-sel td { box-shadow: inset 0 2px 0 #5fd6a4, inset 0 -2px 0 #5fd6a4; }
+      .lb-table tr.lb-sel td:first-child { box-shadow: inset 0 2px 0 #5fd6a4, inset 0 -2px 0 #5fd6a4, inset 3px 0 0 #5fd6a4; }
+      .lb-detail { margin-top: 12px; }
+      .lb-detail h3 { margin: 0 0 4px; }
+      .lb-focus { margin: 10px 0 4px; line-height: 1.45; }
+      .lb-focus2 { margin: 0 0 4px; line-height: 1.45; color: var(--muted); font-size: 0.9rem; }
+      .lb-dtable td, .lb-dtable th { white-space: normal; }
+      .lb-dtable tr.lb-pick td { font-weight: 700; }
+      .lb-dtable tr.lb-pick td:first-child { box-shadow: inset 4px 0 0 #5fd6a4; padding-left: 10px; }
+      .lb-gain { color: #9fe3c3; font-size: 0.85em; white-space: nowrap; }
       .chart-toggle { display: flex; gap: 8px; margin: 4px 0 12px; }
       .chart-toggle .ctog { flex: 1 1 0; text-align: center; font-size: 0.85rem; }
       .chart-toggle .ctog.on { background: var(--sel); border-color: var(--accent); color: var(--text); font-weight: 600; }
@@ -3027,7 +3038,58 @@
         ["Eric", "1:56", "7:47", "10:32"], ["Adam B", "1:49", "7:05", "17:34"], ["Joanne", "2:23", "8:06", "10:07"],
         ["Hugh Janus", "2:02", "9:23", "23:40"], ["Sally", "2:46", "9:35", "23:47"],
       ].map(([name, ...t]) => ({ name, easy: parseTarget(t[0]) / 1000, medium: parseTarget(t[1]) / 1000, hard: parseTarget(t[2]) / 1000 }));
-      let lbSort = { key: "z", dir: 1 }, lbEditing = false;
+      let lbSort = { key: "z", dir: 1 }, lbEditing = false, lbSelected = null;
+      const LB_LABEL = { easy: "Easy", medium: "Medium", hard: "Hard" };
+      // Where one player's practice pays off most. Every what-if re-scores the whole board, because a
+      // player's own time moves that column's average and spread too. For each difficulty:
+      //   gain10 — how much their Z drops if that one time gets 10% faster (a like-for-like effort, since
+      //            a second off Easy is far harder to find than a second off Hard);
+      //   pass   — the slowest time on that difficulty alone that lifts them past the next person up.
+      function lbTargets(rows, name) {
+        const base = lbScore(rows).rows.find((r) => r.name === name);
+        if (!base || base.z === null) return null;
+        const ranked = lbScore(rows).rows.filter((r) => r.z !== null).sort((a, b) => a.z - b.z);
+        const above = ranked.filter((r) => r.z < base.z - 1e-9).pop() || null;
+        const below = ranked.find((r) => r.z > base.z + 1e-9) || null;
+        const zWith = (c, t, who) => lbScore(rows.map((r) => r.name === name ? { ...r, [c]: t } : r)).rows.find((r) => r.name === who).z;
+        const per = LB_COLS.map((c) => {
+          const t = base[c], t10 = Math.max(1, Math.round(t * 0.9));
+          const scored = lbScore(rows.map((r) => r.name === name ? { ...r, [c]: t10 } : r)).rows;
+          const z10 = scored.find((r) => r.name === name).z;
+          const rank10 = 1 + scored.filter((r) => r.z !== null && r.name !== name && r.z < z10 - 1e-9).length;
+          let pass = null;
+          if (above) for (let x = t - 1; x >= 1; x--) {
+            if (zWith(c, x, name) < zWith(c, x, above.name) - 1e-9) { pass = x; break; }
+          }
+          return { c, t, t10, gain10: base.z - z10, rank10, pass, zc: base.zc[c] };
+        });
+        return { base, above, below, per, best: per.reduce((a, b) => (b.gain10 > a.gain10 ? b : a)) };
+      }
+      function lbDetail(rows, stat) {
+        const T = lbTargets(rows, lbSelected);
+        const who = rows.find((r) => r.name === lbSelected);
+        if (!who) return "";
+        if (!T) return `<div class="lb-detail card"><h3>${esc(who.name)}</h3><p class="hintline">Add all three times for ${esc(who.name)} (Edit scores) to see where to focus.</p></div>`;
+        const { base, above, below, per, best } = T;
+        const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+        const quickest = per.filter((p) => p.pass).sort((a, b) => (a.t - a.pass) / a.t - (b.t - b.pass) / b.t)[0];
+        const lead = `<b>${esc(base.name)}</b> is <b>${ord(base.rank)}</b> with Z ${base.z.toFixed(2)}` +
+          (above ? ` — ${(base.z - above.z).toFixed(2)} behind ${esc(above.name)}.` : below ? ` — ${(below.z - base.z).toFixed(2)} ahead of ${esc(below.name)}.` : ".");
+        const headline = `<p class="lb-focus">🎯 Focus on <b>${LB_LABEL[best.c]}</b>: getting it from ${lbSecs(best.t)} to <b>${lbSecs(best.t10)}</b>
+          (10% faster) improves the Z score by <b>${best.gain10.toFixed(2)}</b> — the biggest gain of the three${best.rank10 < base.rank ? `, and moves ${esc(base.name)} up to ${ord(best.rank10)}` : ""}.</p>` +
+          (quickest ? `<p class="lb-focus2">Quickest way past ${esc(above.name)}: <b>${LB_LABEL[quickest.c]}</b> in <b>${lbSecs(quickest.pass)}</b>
+            (${Math.round(((quickest.t - quickest.pass) / quickest.t) * 100)}% faster, −${lbSecs(quickest.t - quickest.pass)}), with the other two unchanged.</p>`
+            : above ? `<p class="lb-focus2">No single difficulty gets ${esc(base.name)} past ${esc(above.name)} on its own — it'll take improvement on more than one.</p>` : "");
+        return `<div class="lb-detail card"><h3>${esc(base.name)} — where to improve</h3><p class="hintline">${lead}</p>${headline}
+          <div class="lb-wrap"><table class="lb-table lb-dtable"><thead><tr><th>Difficulty</th><th>Time</th><th>Group avg</th><th>10% faster</th><th>${above ? `To pass ${esc(above.name)}` : "To pass"}</th></tr></thead><tbody>` +
+          per.map((p) => `<tr class="${p === best ? "lb-pick" : ""}">
+            <td>${LB_LABEL[p.c]}${p === best ? " 🎯" : ""}</td>
+            <td style="${lbHeat(p.t, stat[p.c])}">${lbSecs(p.t)}</td>
+            <td>${lbSecs(Math.round(stat[p.c].mean))}</td>
+            <td>${lbSecs(p.t10)} <span class="lb-gain">Z −${p.gain10.toFixed(2)}</span></td>
+            <td>${above ? (p.pass ? `${lbSecs(p.pass)} <span class="lb-gain">−${lbSecs(p.t - p.pass)}</span>` : "out of reach") : "—"}</td></tr>`).join("") +
+          `</tbody></table></div><p class="hintline">“10% faster” compares like-for-like effort across difficulties; each what-if re-scores the whole board.</p></div>`;
+      }
       function lbLoad() {
         try { const v = JSON.parse(localStorage.getItem(LEADERBOARD_KEY)); if (Array.isArray(v)) return v; } catch {}
         return LB_SEED.map((r) => ({ ...r }));
@@ -3110,7 +3172,7 @@
               `<th data-k="${key}"${LB_COLS.includes(key) ? ' class="lb-time"' : ""} title="Sort by ${label}">${label} <span class="lb-sort">${lbSort.key === key || (key === "rank" && lbSort.key === "z") ? (dir > 0 ? "▲" : "▼") : "☰"}</span></th>`).join("")}</tr></thead><tbody>` +
             (sorted.length ? sorted.map((r) => {
               const top = r.rank && r.rank <= 3;
-              return `<tr class="${top ? `lb-top lb-r${r.rank}` : ""}">
+              return `<tr data-name="${esc(r.name)}" class="lb-row${top ? ` lb-top lb-r${r.rank}` : ""}${r.name === lbSelected ? " lb-sel" : ""}">
                 <td>${r.z === null ? "—" : r.z.toFixed(2)}</td>
                 <td>${r.rank || "—"}${top ? `<span class="lb-medal">${medal[r.rank - 1]}</span>` : ""}</td>
                 <td title="${esc(r.name)}">${esc(r.name)}</td>
@@ -3118,13 +3180,22 @@
               </tr>`;
             }).join("") : `<tr><td colspan="6">No one on the board yet — press Edit scores to add people.</td></tr>`) +
             `</tbody></table></div>
-            <p class="hintline">Gold outline: fastest time on that difficulty. Click a heading to sort.${rows.some((r) => r.z === null) ? " Rows with a missing time are shown unranked (—)." : ""}</p>
+            ${lbSelected ? lbDetail(lbLoad(), stat) : ""}
+            <p class="hintline">Gold outline: fastest time on that difficulty. Click a heading to sort, or a player to see where they should focus.${rows.some((r) => r.z === null) ? " Rows with a missing time are shown unranked (—)." : ""}</p>
             <div class="lb-actions"><button id="lbEdit" class="primary">Edit scores</button><button id="lbReset">Reset to starting table</button></div>`;
           leaderboardPanel.querySelectorAll("th[data-k]").forEach((th) => {
             th.onclick = () => {
               const key = th.dataset.k === "rank" ? "z" : th.dataset.k;
               lbSort = lbSort.key === key ? { key, dir: -lbSort.dir } : { key, dir: 1 };
               renderLeaderboard();
+            };
+          });
+          leaderboardPanel.querySelectorAll("tr.lb-row").forEach((tr) => {
+            tr.onclick = () => {
+              lbSelected = lbSelected === tr.dataset.name ? null : tr.dataset.name;
+              renderLeaderboard();
+              const d = leaderboardPanel.querySelector(".lb-detail");
+              if (d) d.scrollIntoView({ block: "nearest", behavior: "smooth" });
             };
           });
           document.getElementById("lbEdit").onclick = () => { lbEditing = true; renderLeaderboard(); };
