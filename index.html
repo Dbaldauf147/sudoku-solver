@@ -172,6 +172,10 @@
         border-radius: 6px; overflow: hidden;
       }
       .cell { position: relative; background: var(--panel); }
+      /* Starting clues sit on a grey square so they read apart from your own entries at a glance. Set on
+         the cell, not the input, so the 3×3 box lines (inset shadows on the cell) stay visible, and
+         placed before the highlight rules below so selected / same-digit / conflict still win. */
+      .cell:has(> .cell-input.given) { background: #d9dde3; }
       .cell.hint-unit { background: #eef4ff; }
       .cell.selected { background: var(--sel); }
       .cell.same { background: #eef2ff; }
