@@ -370,6 +370,46 @@
       .lib-tools label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.9rem; cursor: pointer; }
       .lib-tools .spacer { flex: 1; }
       .hintline { color: var(--muted); font-size: 0.8rem; margin: 6px 0 0; }
+      /* Z-score leaderboard (⚙ → Leaderboard). Deliberately the spreadsheet look it was kept in: black
+         cells, white text, white rules, and the three time columns heat-mapped green (fast) to red (slow). */
+      .lb-wrap { overflow-x: auto; margin: 12px 0 8px; border-radius: 6px; }
+      .lb-table { border-collapse: collapse; width: 100%; background: #000; color: #fff; font-size: 1rem;
+        font-variant-numeric: tabular-nums; border: 2px solid #3d6b2a; }
+      .lb-table th, .lb-table td { border: 2px solid #fff; padding: 8px 10px; text-align: left; white-space: nowrap; }
+      .lb-table th { font-weight: 700; cursor: pointer; user-select: none; white-space: normal; line-height: 1.2; }
+      .lb-table th .lb-sort { color: #5fd6a4; font-size: 0.8em; margin-left: 6px; }
+      .lb-table tr.lb-top td { font-weight: 700; }
+      .lb-table tr.lb-r1 td:nth-child(-n+3) { background: linear-gradient(90deg, rgba(212,175,55,.42), rgba(212,175,55,.18)); }
+      .lb-table tr.lb-r2 td:nth-child(-n+3) { background: linear-gradient(90deg, rgba(192,192,192,.38), rgba(192,192,192,.14)); }
+      .lb-table tr.lb-r3 td:nth-child(-n+3) { background: linear-gradient(90deg, rgba(205,127,50,.42), rgba(205,127,50,.16)); }
+      .lb-table tr.lb-r1 td:first-child { box-shadow: inset 5px 0 0 #d4af37; }
+      .lb-table tr.lb-r2 td:first-child { box-shadow: inset 5px 0 0 #c0c0c0; }
+      .lb-table tr.lb-r3 td:first-child { box-shadow: inset 5px 0 0 #cd7f32; }
+      .lb-table .lb-medal { margin-left: 4px; }
+      .lb-table tr.lb-top td:first-child { padding-left: 11px !important; }
+      .lb-table .lb-best { outline: 2px solid #ffd54a; outline-offset: -4px; }
+      .lb-table input { background: #111; color: #fff; border: 1px solid #555; border-radius: 4px; padding: 4px 6px;
+        font: inherit; width: 100%; min-width: 4.5em; }
+      .lb-table td.lb-del { text-align: center; }
+      .lb-table .lb-name { min-width: 7em; }
+      @media (max-width: 600px) {
+        .lb-table { font-size: 0.78rem; }
+        .lb-table th, .lb-table td { padding: 6px 3px; border-width: 1.5px; }
+        .lb-table th { font-size: 0.78rem; }
+        .lb-table th .lb-sort { margin-left: 2px; }
+        .lb-table .lb-medal { margin-left: 1px; }
+        .lb-table input { min-width: 3.6em; padding: 4px; }
+      }
+      .lb-podium { display: flex; gap: 8px; margin: 4px 0 6px; }
+      .lb-podium .p { flex: 1 1 0; text-align: center; border-radius: 10px; padding: 10px 6px; border: 1px solid var(--line); background: var(--panel); }
+      .lb-podium .p .m { font-size: 1.6rem; line-height: 1; }
+      .lb-podium .p .n { font-weight: 700; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lb-podium .p .z { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+      .lb-podium .p.g { border-color: #d4af37; box-shadow: inset 0 3px 0 #d4af37; }
+      .lb-podium .p.s { border-color: #c0c0c0; box-shadow: inset 0 3px 0 #c0c0c0; }
+      .lb-podium .p.b { border-color: #cd7f32; box-shadow: inset 0 3px 0 #cd7f32; }
+      .lb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+      .lb-msg { color: var(--bad); font-size: 0.85rem; min-height: 1em; margin: 4px 0; }
       .chart-toggle { display: flex; gap: 8px; margin: 4px 0 12px; }
       .chart-toggle .ctog { flex: 1 1 0; text-align: center; font-size: 0.85rem; }
       .chart-toggle .ctog.on { background: var(--sel); border-color: var(--accent); color: var(--text); font-weight: 600; }
@@ -704,6 +744,7 @@
             <button id="saveGame">Save game</button>
             <button id="settingsBtn">Settings</button>
             <button id="targetBtn">Target times</button>
+            <button id="leaderboardBtn" title="Z-score rankings across Easy, Medium and Hard times">Leaderboard</button>
             <button id="resetGame">Reset game</button>
             <button id="reveal">Reveal solution</button>
             <button id="edit">Edit puzzle</button>
@@ -764,6 +805,7 @@
       <div id="walkthrough" class="stats" hidden></div>
       <div id="settings" class="stats" hidden></div>
       <div id="audit" class="stats" hidden></div>
+      <div id="leaderboard" class="stats" hidden></div>
       <div id="swapBar" class="update-bar" hidden>
         <span id="swapMsg">Your other device is on a different puzzle.</span>
         <button id="swapNow">Switch</button>
@@ -1022,6 +1064,7 @@
       const statsEl = document.getElementById("stats");
       const walkPanel = document.getElementById("walkthrough");
       const settingsPanel = document.getElementById("settings");
+      const leaderboardPanel = document.getElementById("leaderboard");
       const auditPanel = document.getElementById("audit");
       const timerEl = document.getElementById("timer");
       const timerWrapEl = document.getElementById("timerWrap");
@@ -1221,6 +1264,7 @@
           return;
         }
         if (!statsEl.hidden) return;
+        if (!leaderboardPanel.hidden) return; // its edit form takes digits and ":" — never let them reach the board
         if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) { if (solving) (e.shiftKey ? redo() : undo()); e.preventDefault(); return; }
         if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) { if (solving) redo(); e.preventDefault(); return; }
         if (e.key >= "1" && e.key <= "9") { applyDigit(Number(e.key)); e.preventDefault(); }
@@ -2612,7 +2656,7 @@
       const pauseModal = document.getElementById("pauseModal");
       // The board is "covered" whenever an in-app panel (Stats / Saved games / History) is showing
       // over it — the game isn't visible, so it counts as swiping away from the Sudoku page.
-      function boardCovered() { return !statsEl.hidden || !libraryPanel.hidden || !walkPanel.hidden || !settingsPanel.hidden || !auditPanel.hidden; }
+      function boardCovered() { return !statsEl.hidden || !libraryPanel.hidden || !walkPanel.hidden || !settingsPanel.hidden || !auditPanel.hidden || !leaderboardPanel.hidden; }
       // Auto-pause reconciler: the clock should run only while you're actually looking at the board.
       // It stops whenever the tab is hidden (backgrounded) or a panel covers the board, and resumes
       // when you come back — but never overrides a manual pause. Driven from visibilitychange and
@@ -2947,13 +2991,167 @@
           : "Targets cleared. Moves are flagged only against the rest of their own game again.", "ok");
         if (!statsEl.hidden) renderStats();
       }
-      document.getElementById("targetBtn").addEventListener("click", () => { closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit(); openTargets(); });
+      document.getElementById("targetBtn").addEventListener("click", () => { closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit(); openTargets(); });
       document.getElementById("targetSave").addEventListener("click", saveTargets);
       document.getElementById("targetClear").addEventListener("click", () => {
         targetModal.querySelectorAll(".target-in").forEach((i) => { i.value = ""; repaintPace(i); });
         document.getElementById("targetMsg").textContent = "Cleared — press Save to confirm.";
       });
       targetModal.addEventListener("click", (e) => { if (e.target === targetModal) targetModal.hidden = true; });
+
+
+      // ---- Z-score leaderboard (⚙ → Leaderboard) ----
+      // A friends' table of best times on Easy / Medium / Hard. Each column is turned into z-scores —
+      // (time − column mean) ÷ column standard deviation (population) — and a person's Z is the sum of
+      // their three. Lower is faster, so the most negative Z ranks first. A row missing any of the three
+      // times can't be scored fairly against the rest, so it's listed below the ranking, unranked.
+      // Kept on this device, shared across profiles: it's a group board, not one player's history.
+      const LEADERBOARD_KEY = "sudoku-coach:leaderboard";
+      const LB_COLS = ["easy", "medium", "hard"];
+      const LB_SEED = [
+        ["Laura", "1:13", "4:31", "8:03"], ["Mike", "1:26", "4:24", "7:21"], ["Katie", "1:27", "4:05", "8:08"],
+        ["Sunnie", "1:25", "5:51", "11:31"], ["Adam H", "1:46", "6:19", "13:59"], ["Dan", "1:58", "7:03", "11:09"],
+        ["Eric", "1:56", "7:47", "10:32"], ["Adam B", "1:49", "7:05", "17:34"], ["Joanne", "2:23", "8:06", "10:07"],
+        ["Hugh Janus", "2:02", "9:23", "23:40"], ["Sally", "2:46", "9:35", "23:47"],
+      ].map(([name, ...t]) => ({ name, easy: parseTarget(t[0]) / 1000, medium: parseTarget(t[1]) / 1000, hard: parseTarget(t[2]) / 1000 }));
+      let lbSort = { key: "z", dir: 1 }, lbEditing = false;
+      function lbLoad() {
+        try { const v = JSON.parse(localStorage.getItem(LEADERBOARD_KEY)); if (Array.isArray(v)) return v; } catch {}
+        return LB_SEED.map((r) => ({ ...r }));
+      }
+      function lbSave(rows) { try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(rows)); return true; } catch { return false; } }
+      function lbSecs(s) { return s > 0 ? fmtTime(s * 1000) : "—"; }
+      // Rows in, rows out with z per column, total z and rank. Pure, so it's easy to check by hand.
+      function lbScore(rows) {
+        const full = rows.filter((r) => LB_COLS.every((c) => r[c] > 0));
+        const stat = {};
+        for (const c of LB_COLS) {
+          const v = full.map((r) => r[c]), n = v.length;
+          const mean = n ? v.reduce((a, b) => a + b, 0) / n : 0;
+          const sd = n ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / n) : 0;
+          stat[c] = { mean, sd, min: n ? Math.min(...v) : 0, max: n ? Math.max(...v) : 0 };
+        }
+        const out = rows.map((r) => {
+          const ok = LB_COLS.every((c) => r[c] > 0) && full.length > 1;
+          const zc = {};
+          for (const c of LB_COLS) zc[c] = ok && stat[c].sd ? (r[c] - stat[c].mean) / stat[c].sd : 0;
+          return { ...r, zc, z: ok ? zc.easy + zc.medium + zc.hard : null };
+        });
+        const ranked = out.filter((r) => r.z !== null).sort((a, b) => a.z - b.z);
+        ranked.forEach((r, i) => { r.rank = i > 0 && Math.abs(r.z - ranked[i - 1].z) < 1e-9 ? ranked[i - 1].rank : i + 1; });
+        return { rows: out, stat };
+      }
+      // Heat-map a time against its column: dark green at the fastest, olive in the middle, dark red at the slowest.
+      function lbHeat(v, st) {
+        if (!(v > 0) || !(st.max > st.min)) return "";
+        const t = Math.min(1, Math.max(0, (v - st.min) / (st.max - st.min)));
+        const stops = [[52, 88, 38], [92, 84, 56], [104, 24, 24]];
+        const [a, b, u] = t < 0.5 ? [stops[0], stops[1], t * 2] : [stops[1], stops[2], (t - 0.5) * 2];
+        return `background:rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * u)).join(",")})`;
+      }
+      function closeLeaderboard() {
+        if (!leaderboardPanel.hidden) {
+          leaderboardPanel.hidden = true; lbEditing = false;
+          boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause();
+        }
+      }
+      function openLeaderboard() {
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        leaderboardPanel.hidden = false; renderLeaderboard();
+        boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause();
+        leaderboardPanel.scrollIntoView({ block: "start" });
+      }
+      function renderLeaderboard(msg) {
+        if (leaderboardPanel.hidden) return;
+        const { rows, stat } = lbScore(lbLoad());
+        const head = `<button id="lbBack">← Back</button><h2>Leaderboard</h2>
+          <p class="hintline">Ranked by <b>Z score</b>: each time is compared with everyone's on that difficulty —
+            (time − average) ÷ standard deviation — and the three are added up. Below zero is faster than the group; the lowest total ranks first.</p>`;
+        if (lbEditing) {
+          leaderboardPanel.innerHTML = head + `<div class="lb-wrap"><table class="lb-table"><thead><tr>
+              <th>Soduker</th><th>Easy</th><th>Medium</th><th>Hard</th><th></th></tr></thead><tbody id="lbBody">` +
+            rows.map((r) => lbEditRow(r)).join("") + `</tbody></table></div>
+            <p class="lb-msg" id="lbMsg">${esc(msg || "")}</p>
+            <div class="lb-actions"><button id="lbAdd">+ Add sudoker</button><span style="flex:1"></span>
+              <button id="lbCancel">Cancel</button><button id="lbSave" class="primary">Save</button></div>
+            <p class="hintline">Times as m:ss (e.g. 8:03). Leave one blank and that person is listed but not ranked.</p>`;
+          document.getElementById("lbAdd").onclick = () => {
+            document.getElementById("lbBody").insertAdjacentHTML("beforeend", lbEditRow({ name: "" }));
+            wireDeletes(); const ins = leaderboardPanel.querySelectorAll(".lb-name"); ins[ins.length - 1].focus();
+          };
+          document.getElementById("lbCancel").onclick = () => { lbEditing = false; renderLeaderboard(); };
+          document.getElementById("lbSave").onclick = saveLeaderboardEdits;
+          wireDeletes();
+        } else {
+          const ranked = rows.filter((r) => r.z !== null).sort((a, b) => a.z - b.z);
+          const k = lbSort.key, dir = lbSort.dir;
+          const val = (r) => k === "name" ? r.name.toLowerCase() : k === "z" || k === "rank" ? (r.z === null ? Infinity : r.z) : (r[k] > 0 ? r[k] : Infinity);
+          const sorted = rows.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || a.name.localeCompare(b.name); });
+          const medal = ["🥇", "🥈", "🥉"], cls = ["g", "s", "b"];
+          const podium = ranked.filter((r) => r.rank <= 3).slice(0, 3);
+          const cols = [["z", "Z Score"], ["rank", "Rank"], ["name", "Soduker"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]];
+          leaderboardPanel.innerHTML = head +
+            (podium.length ? `<div class="lb-podium">${podium.map((r) => `<div class="p ${cls[r.rank - 1]}"><div class="m">${medal[r.rank - 1]}</div>
+              <div class="n">${esc(r.name)}</div><div class="z">Z ${r.z.toFixed(2)}</div></div>`).join("")}</div>` : "") +
+            `<div class="lb-wrap"><table class="lb-table"><thead><tr>${cols.map(([key, label]) =>
+              `<th data-k="${key}" title="Sort by ${label}">${label}<span class="lb-sort">${lbSort.key === key || (key === "rank" && lbSort.key === "z") ? (dir > 0 ? "▲" : "▼") : "☰"}</span></th>`).join("")}</tr></thead><tbody>` +
+            (sorted.length ? sorted.map((r) => {
+              const top = r.rank && r.rank <= 3;
+              return `<tr class="${top ? `lb-top lb-r${r.rank}` : ""}">
+                <td>${r.z === null ? "—" : r.z.toFixed(2)}</td>
+                <td>${r.rank || "—"}${top ? `<span class="lb-medal">${medal[r.rank - 1]}</span>` : ""}</td>
+                <td>${esc(r.name)}</td>
+                ${LB_COLS.map((c) => `<td class="${r[c] > 0 && r[c] === stat[c].min ? "lb-best" : ""}" style="${lbHeat(r[c], stat[c])}"${r[c] > 0 && r[c] === stat[c].min ? ' title="Fastest on this difficulty"' : ""}>${lbSecs(r[c])}</td>`).join("")}
+              </tr>`;
+            }).join("") : `<tr><td colspan="6">No one on the board yet — press Edit scores to add people.</td></tr>`) +
+            `</tbody></table></div>
+            <p class="hintline">Gold outline: fastest time on that difficulty. Click a heading to sort.${rows.some((r) => r.z === null) ? " Rows with a missing time are shown unranked (—)." : ""}</p>
+            <div class="lb-actions"><button id="lbEdit" class="primary">Edit scores</button><button id="lbReset">Reset to starting table</button></div>`;
+          leaderboardPanel.querySelectorAll("th[data-k]").forEach((th) => {
+            th.onclick = () => {
+              const key = th.dataset.k === "rank" ? "z" : th.dataset.k;
+              lbSort = lbSort.key === key ? { key, dir: -lbSort.dir } : { key, dir: 1 };
+              renderLeaderboard();
+            };
+          });
+          document.getElementById("lbEdit").onclick = () => { lbEditing = true; renderLeaderboard(); };
+          document.getElementById("lbReset").onclick = () => {
+            if (!confirm("Replace the leaderboard with the starting table? Any times you've entered will be lost.")) return;
+            try { localStorage.removeItem(LEADERBOARD_KEY); } catch {}
+            renderLeaderboard();
+          };
+        }
+        document.getElementById("lbBack").onclick = closeLeaderboard;
+      }
+      function lbEditRow(r) {
+        return `<tr class="lb-edit"><td><input class="lb-name" value="${esc(r.name || "")}" placeholder="Name" autocomplete="off" spellcheck="false"></td>` +
+          LB_COLS.map((c) => `<td><input class="lb-t" data-c="${c}" value="${r[c] > 0 ? fmtTime(r[c] * 1000) : ""}" placeholder="m:ss" inputmode="numeric" autocomplete="off"></td>`).join("") +
+          `<td class="lb-del"><button class="lb-rm" title="Remove this row">✕</button></td></tr>`;
+      }
+      function wireDeletes() { leaderboardPanel.querySelectorAll(".lb-rm").forEach((b) => { b.onclick = () => b.closest("tr").remove(); }); }
+      function saveLeaderboardEdits() {
+        const out = [], seen = new Set(), msgEl = document.getElementById("lbMsg");
+        for (const tr of leaderboardPanel.querySelectorAll("tr.lb-edit")) {
+          const name = tr.querySelector(".lb-name").value.trim();
+          const times = [...tr.querySelectorAll(".lb-t")];
+          if (!name && times.every((i) => !i.value.trim())) continue; // a blank row is just dropped
+          if (!name) { msgEl.textContent = "Every row with times needs a name."; tr.querySelector(".lb-name").focus(); return; }
+          if (seen.has(name.toLowerCase())) { msgEl.textContent = `“${name}” is on the board twice.`; tr.querySelector(".lb-name").focus(); return; }
+          seen.add(name.toLowerCase());
+          const row = { name };
+          for (const i of times) {
+            const ms = parseTarget(i.value);
+            if (ms === null) { msgEl.textContent = `“${i.value.trim()}” isn't a time I can read for ${name}. Try 8:03.`; i.focus(); return; }
+            row[i.dataset.c] = ms / 1000;
+          }
+          out.push(row);
+        }
+        if (!lbSave(out)) { msgEl.textContent = "Couldn't save — this browser's storage is full."; return; }
+        lbEditing = false; renderLeaderboard();
+      }
+      document.getElementById("leaderboardBtn").addEventListener("click", () => {
+        if (leaderboardPanel.hidden) openLeaderboard(); else closeLeaderboard();
+      });
 
       // ---- share a catalogue with another user (publishes the library under a short code) ----
       const shareModal = document.getElementById("shareModal");
@@ -3370,13 +3568,13 @@
         }
       }
       function openSettings() {
-        closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeAudit();
+        closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeAudit(); closeLeaderboard();
         settingsPanel.hidden = false; renderSettings();
         boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause();
         settingsPanel.scrollIntoView({ block: "start" });
       }
       document.getElementById("settingsBtn").addEventListener("click", () => {
-        if (settingsPanel.hidden) openSettings(); else closeSettings();
+        if (settingsPanel.hidden) openSettings(); else closeSettings(); closeLeaderboard();
       });
       // The sync line is where you look when devices disagree, so make it the way in to the details.
       document.getElementById("syncStatus").addEventListener("click", () => { if (settingsPanel.hidden) openSettings(); });
@@ -3528,7 +3726,7 @@
       });
 
       document.getElementById("check").addEventListener("click", () => {
-        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
         if (!solving) return showExplain("Not solving yet", "Start a puzzle, then I can check your entries.", "info");
         let wrong = 0, filled = 0;
         for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
@@ -3541,7 +3739,7 @@
       });
 
       document.getElementById("reveal").addEventListener("click", () => {
-        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
         if (!solving) return showExplain("Not solving yet", "Start a puzzle first.", "info");
         finalizeSession(false);
         writeGrid(solution);
@@ -3643,7 +3841,7 @@
         recordAbandon();   // whatever brought us here, a live session dying is a game you left
         session = null; clearInterval(timerId); timerId = null; undoStack = []; redoStack = []; activeSavedGame = null;
         solving = false; solution = null; lastHint = null; givens = blank(false); setMode("normal"); syncModeButtons();
-        document.body.classList.remove("solving"); clearHighlights(); closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        document.body.classList.remove("solving"); clearHighlights(); closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
         pauseModal.hidden = true; document.getElementById("winModal").hidden = true; timerEl.textContent = "0:00"; errorsEl.textContent = "0"; syncFinishBtn();
         for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) { inputs[r][c].classList.remove("given", "wrong", "solved"); marks[r][c].clear(); }
         renderPencils();
@@ -4471,7 +4669,7 @@
         return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
       }
       function openLibrary(tab) {
-        closeStats(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        closeStats(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
         viewOpenedAt = Date.now(); syncStores();   // opening it is the ask — go and check for anything new
         if (tab) libTab = tab;
         editingId = null; histEditing = null;
@@ -5157,7 +5355,7 @@
 
       // Home: close any open panel (stats or the game library) and return to the game board.
       document.getElementById("homeBtn").addEventListener("click", () => {
-        closeMenu(); closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        closeMenu(); closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
       });
 
       // ---- built-in catalog (shipped with the app, available to every user) ----
@@ -6275,7 +6473,7 @@
       document.getElementById("exModal").addEventListener("click", (e) => { if (e.target.id === "exModal") e.currentTarget.hidden = true; });
       function closeStats() { if (!statsEl.hidden) { statsEl.hidden = true; boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause(); } }
       document.getElementById("statsBtn").addEventListener("click", () => {
-        if (statsEl.hidden) { closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit(); viewOpenedAt = Date.now(); syncStores(); thisPickKey = null; renderStats(); statsEl.hidden = false; boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause(); }
+        if (statsEl.hidden) { closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit(); viewOpenedAt = Date.now(); syncStores(); thisPickKey = null; renderStats(); statsEl.hidden = false; boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause(); }
         else closeStats();
       });
 
@@ -6329,7 +6527,7 @@
         if (p && !p.hidden) { p.hidden = true; boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; }
       }
       function openTechniques() {
-        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit();
         renderTechniques();
         document.getElementById("techniques").hidden = false;
         boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none";
@@ -6420,7 +6618,7 @@
         }
       }
       function openAudit(g) {
-        closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeSettings();
+        closeStats(); closeLibrary(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard();
         auditGame = g;
         auditPanel.hidden = false; renderAudit();
         boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause();
@@ -6525,7 +6723,7 @@
         }
       }
       function openWalkthrough() {
-        closeStats(); closeLibrary(); closeTechniques(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeTechniques(); closeSettings(); closeLeaderboard(); closeAudit();
         if (!solving) return showExplain("Not solving yet", "Enter or load a puzzle and press Start solving — then I can walk the whole solve for you.", "info");
         // Start from where you actually are (givens plus your correct entries) so the walkthrough
         // continues your game rather than replaying what you've already worked out.
@@ -6628,7 +6826,7 @@
       }
       function openHintVisual(chain) {
         if (!chain || !chain.place) return;
-        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeSettings(); closeLeaderboard(); closeAudit();
         const place = chain.place;
         walkSteps = buildHintVisual(chain.grid || progressGrid(), chain); walkIdx = 0;
         walkMode = "hint"; walkFrom = `${loc(place.r, place.c)} = ${place.n}`;
@@ -6699,7 +6897,7 @@
       function openTechVisual(tech) {
         const pos = findTechPosition(tech); if (!pos) return;
         document.getElementById("exModal").hidden = true;
-        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeSettings(); closeAudit();
+        closeStats(); closeLibrary(); closeHistory(); closeTechniques(); closeSettings(); closeLeaderboard(); closeAudit();
         walkSteps = buildHintVisual(pos.grid, pos, true); walkIdx = 0;
         walkMode = "example"; walkFrom = tech;
         const key = drillKey(tech), canDrill = !!(TRAINER_BANK[key] || []).length;
