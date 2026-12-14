@@ -652,6 +652,14 @@
         padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
       #exGames .ex-game-row:last-child { border-bottom: none; }
       #exGames .ex-game-row .k { color: var(--muted); }
+      .tt-card { cursor: pointer; }
+      .tt-card:hover { border-color: var(--accent); }
+      #ttModal .modal { max-width: 440px; }
+      #ttList { text-align: left; margin: 4px 0 16px; max-height: 240px; overflow-y: auto; font-size: 0.9rem; }
+      #ttList .tt-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+        padding: 6px 2px; border-bottom: 1px solid var(--line); }
+      #ttList .tt-row:last-child { border-bottom: none; }
+      #ttList .k { color: var(--muted); }
 
       .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
       .confetti i { position: absolute; top: -14px; width: 9px; height: 9px; border-radius: 2px; animation: cfall linear forwards; }
@@ -1025,6 +1033,16 @@
         </div>
       </div>
 
+      <div id="ttModal" class="overlay" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ttTitle">
+          <h2 id="ttTitle">Technique</h2>
+          <div id="ttChart"></div>
+          <p id="ttSummary" class="body"></p>
+          <div id="ttList"></div>
+          <div class="actions"><button id="ttClose" class="primary">Close</button></div>
+        </div>
+      </div>
+
       <div id="winModal" class="overlay sheet" hidden>
         <div class="confetti" id="confetti"></div>
         <div id="winTop" class="win-top" hidden>
@@ -1254,6 +1272,8 @@
         }
         const ex = document.getElementById("exModal");
         if (ex && !ex.hidden) { if (e.key === "Enter" || e.key === "Escape") document.getElementById("exClose").click(); return; }
+        const tt = document.getElementById("ttModal");
+        if (tt && !tt.hidden) { if (e.key === "Enter" || e.key === "Escape") tt.hidden = true; return; }
         const paste = document.getElementById("pasteModal");
         if (paste && !paste.hidden) { if (e.key === "Escape") document.getElementById("pasteCancel").click(); return; } // let the textarea receive digits
         const prof = document.getElementById("profileModal");
@@ -5719,7 +5739,7 @@
         };
         const avgLine = ref(avg, "var(--warn)", "5 3", `avg ${fmt(avg)}`, true);
         // Skipped when best and average sit on top of each other, where two labels would collide.
-        const bestLine = Math.abs(sy(best) - sy(avg)) > 12 ? ref(best, "var(--ok)", "2 3", `best ${fmt(best)}`, false) : "";
+        const bestLine = Math.abs(sy(best) - sy(avg)) > 12 ? ref(best, "var(--ok)", "2 3", `${opts.bestLabel || "best"} ${fmt(best)}`, false) : "";
 
         let xaxis = "";
         for (const i of [...new Set([0, n >> 1, n - 1])]) {
@@ -6558,6 +6578,39 @@
         box.innerHTML = `<p class="ex-games-title">Logged in ${played.length} game${played.length === 1 ? "" : "s"}</p>${rows}`;
       }
       document.getElementById("exClose").addEventListener("click", () => { document.getElementById("exModal").hidden = true; });
+      // ---- technique moves over time (opened from a technique trend card) ----
+      // The card charts time per choice; this answers the other question — how much you've been
+      // using the technique — as moves per game, dated, with every game listed underneath.
+      function openTechTrend(tech) {
+        const chron = lsGet(STATS_KEY).slice().sort((a, b) => a.startedAt - b.startedAt);
+        const rows = [];
+        for (const g of chron) {
+          const dts = (g.moves || []).filter((m) => m.tech === tech).map((m) => m.dt);
+          if (dts.length) rows.push({ g, n: dts.length, med: median(dts), when: new Date(g.startedAt) });
+        }
+        const color = TECH_COLORS[tech] || "#94a3b8";
+        const title = document.getElementById("ttTitle");
+        title.textContent = tech; title.style.color = color;
+        const pts = rows.map((r) => ({
+          v: r.n,
+          when: r.when.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+          label: `${r.when.toLocaleDateString()} · ${r.n} move${r.n === 1 ? "" : "s"}${r.g.difficulty ? ` · ${r.g.difficulty}` : ""}`,
+        }));
+        const fmtN = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+        document.getElementById("ttChart").innerHTML = pts.length
+          ? solveTimeChart(pts, color, { fmt: fmtN, noun: "game", bestLabel: "fewest", aria: `${tech}: moves per game` })
+          : "";
+        const total = rows.reduce((a, r) => a + r.n, 0);
+        document.getElementById("ttSummary").innerHTML = rows.length
+          ? `<b>${total}</b> move${total === 1 ? "" : "s"} across <b>${rows.length}</b> game${rows.length === 1 ? "" : "s"} · <b>${fmtN(total / rows.length)}</b> per game on average`
+          : "Not logged in any game yet.";
+        const fmtDate = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+        document.getElementById("ttList").innerHTML = rows.slice().reverse().map((r) =>
+          `<div class="tt-row"><span>${esc(fmtDate(r.when))}</span><span><b>${r.n}</b> move${r.n === 1 ? "" : "s"} <span class="k">· ${fmtDt(r.med)}/choice · ${esc(r.g.difficulty || "—")}</span></span></div>`).join("");
+        document.getElementById("ttModal").hidden = false;
+      }
+      document.getElementById("ttClose").addEventListener("click", () => { document.getElementById("ttModal").hidden = true; });
+      document.getElementById("ttModal").addEventListener("click", (e) => { if (e.target.id === "ttModal") e.currentTarget.hidden = true; });
       document.getElementById("exModal").addEventListener("click", (e) => { if (e.target.id === "exModal") e.currentTarget.hidden = true; });
       function closeStats() { if (!statsEl.hidden) { statsEl.hidden = true; boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause(); } }
       document.getElementById("statsBtn").addEventListener("click", () => {
@@ -7381,7 +7434,7 @@
         for (const r of techTrendRows) {
           const color = TECH_COLORS[r.t] || "#94a3b8";
           const vals = r.pts.map((p) => p.v), recent = vals.slice(-5);
-          techTrend += `<div class="card"><b style="color:${color}">${esc(r.t)}</b> · ${r.pts.length} game${r.pts.length === 1 ? "" : "s"} · ${r.total} move${r.total === 1 ? "" : "s"} · ${trendNote(vals)}
+          techTrend += `<div class="card tt-card" data-tt="${esc(r.t)}" role="button" tabindex="0" title="Tap to see moves over time"><b style="color:${color}">${esc(r.t)}</b> · ${r.pts.length} game${r.pts.length === 1 ? "" : "s"} · ${r.total} move${r.total === 1 ? "" : "s"} · ${trendNote(vals)}
             ${solveTimeChart(r.pts, color, { fmt: fmtDt, noun: "game", aria: `${r.t}: median time per choice per game` })}
             <span class="k">median time per choice · <b>${fmtDt(mean(vals))}</b> average · <b>${fmtDt(mean(recent))}</b> over your last ${recent.length} · <b>${fmtDt(Math.min(...vals))}</b> best · <b>${fmtDt(vals[vals.length - 1])}</b> most recent</span></div>`;
         }
@@ -7448,6 +7501,7 @@
           const k = row.dataset.move;
           row.onclick = k === undefined ? () => openExample(row.dataset.tech) : () => openMoveDetail(paneGame, Number(k));
         });
+        statsEl.querySelectorAll(".tt-card").forEach((c) => (c.onclick = () => openTechTrend(c.dataset.tt)));
         statsEl.querySelectorAll(".drill-learn").forEach((b) => (b.onclick = () => openExample(b.dataset.t)));
         statsEl.querySelectorAll(".drill-play").forEach((b) => (b.onclick = () => loadDrill(b.dataset.t)));
         const pick = document.getElementById("gamePick");
