@@ -5643,9 +5643,12 @@
         const early = avg(vals.slice(0, half)), late = avg(vals.slice(-half));
         if (!early) return "";
         const pct = Math.round(((late - early) / early) * 100);
-        if (pct <= -5) return `<span class="trend down">▼ ${Math.abs(pct)}% faster</span>`;
-        if (pct >= 5) return `<span class="trend up">▲ ${pct}% slower</span>`;
-        return `<span class="trend flat">steady</span>`;
+        // worded as "than your early games" so it can't be read as the short-term last-5 note in the
+        // averages card above, which answers a different question
+        const tip = `title="Your newer ${half} game${half === 1 ? "" : "s"} against your older ${half}"`;
+        if (pct <= -5) return `<span class="trend down" ${tip}>▼ ${Math.abs(pct)}% faster than your early games</span>`;
+        if (pct >= 5) return `<span class="trend up" ${tip}>▲ ${pct}% slower than your early games</span>`;
+        return `<span class="trend flat" ${tip}>steady since your early games</span>`;
       }
       function techGameSeries(chron, tech) {
         // one point per game that used the technique: the median time between choices for that technique
@@ -5992,7 +5995,8 @@
           ${rows.map((r) => {
             const delta = r.avg ? Math.round(((r.recent - r.avg) / r.avg) * 100) : 0;
             const cls = delta <= -5 ? "down" : delta >= 5 ? "up" : "flat";
-            const note = r.rn < 2 ? "" : `<span class="trend ${cls}">${delta <= -5 ? `▼ ${Math.abs(delta)}% under` : delta >= 5 ? `▲ ${delta}% over` : "on"} your average</span>`;
+            // "lately" = last few solves against the all-time average; the charts below carry the long-run trend
+            const note = r.rn < 2 ? "" : `<span class="trend ${cls}" title="Your last ${r.rn} solves against your average">${delta <= -5 ? `▼ ${Math.abs(delta)}% faster lately` : delta >= 5 ? `▲ ${delta}% slower lately` : "about your usual lately"}</span>`;
             return `<div class="avg-row">
               <div class="avg-top"><span class="avg-d" style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">${esc(r.d)}</span><span class="avg-note">${note}</span></div>
               <div class="avg-figs"><b>${fmtTime(r.avg)}</b> <span class="k">avg over ${r.n} solve${r.n === 1 ? "" : "s"}</span> · <b>${fmtTime(r.recent)}</b> <span class="k">last ${r.rn}</span> · <b>${fmtTime(r.best)}</b> <span class="k">best</span> · <b>${fmtDt(r.perMove)}</b> <span class="k">per move</span></div>
