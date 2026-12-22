@@ -81,7 +81,7 @@ const cleanName = (v) => (typeof v === "string" ? v.trim().slice(0, 60) : "");
 // Subscriptions made before names were stored fall back to the code the app shows for a profile.
 const whoseGames = (profile, name) => (!profile ? "Guest (no profile)" : cleanName(name) || `profile ${profile.slice(0, 6)}`);
 
-async function sendViaGmail({ to, subject, html, text }) {
+async function sendViaGmail({ to, subject, html, text, attachments = [] }) {
   // Imported here rather than at the top of the file: preview, status and subscribe make up most
   // of the traffic to this endpoint and none of them have any business paying an SMTP library's
   // cold start.
@@ -94,7 +94,8 @@ async function sendViaGmail({ to, subject, html, text }) {
     connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
   });
   try {
-    await transport.sendMail({ from: GMAIL_FROM, to, subject, html, text });
+    await transport.sendMail({ from: GMAIL_FROM, to, subject, html, text,
+      attachments: attachments.map(({ cid, filename, content }) => ({ cid, filename, content, contentType: "image/png", contentDisposition: "inline" })) });
     return { sent: true };
   } catch (e) {
     // Gmail's own words are the useful half: "535 Username and Password not accepted" says exactly
@@ -109,11 +110,12 @@ async function sendViaGmail({ to, subject, html, text }) {
   }
 }
 
-async function sendViaResend({ to, subject, html, text }) {
+async function sendViaResend({ to, subject, html, text, attachments = [] }) {
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: RESEND_FROM, to: [to], subject, html, text }),
+    body: JSON.stringify({ from: RESEND_FROM, to: [to], subject, html, text,
+      attachments: attachments.map(({ cid, filename, content }) => ({ filename, content: content.toString("base64"), content_type: "image/png", content_id: cid })) }),
   });
   if (!r.ok) {
     const detail = await r.text().catch(() => "");
@@ -139,9 +141,11 @@ export default async function handler(req, res) {
     // --- send-now / preview: games come in the request, no store needed ---
     if (req.method === "POST" && req.body && Array.isArray(req.body.games)) {
       const { games, to, preview, confirmed, name } = req.body;
-      const digest = renderDigest(analyze(games), { who: whoseGames(cleanProfile(req.query.profile), name) });
+      const digest = await renderDigest(analyze(games), { who: whoseGames(cleanProfile(req.query.profile), name) });
       if (preview || !to) {
-        return res.status(200).json({ ...digest, configured: !!mailer().provider, sent: false });
+        // A browser can't resolve cid: links, so the preview carries the same pictures inline.
+        const html = digest.attachments.reduce((h, c) => h.replace(`cid:${c.cid}`, `data:image/png;base64,${c.content.toString("base64")}`), digest.html);
+        return res.status(200).json({ subject: digest.subject, html, text: digest.text, configured: !!mailer().provider, sent: false });
       }
       if (!validEmail(to)) return res.status(400).json({ error: "That doesn't look like an email address." });
       const meant = !confirmed && suggestEmail(to);
@@ -221,7 +225,7 @@ export default async function handler(req, res) {
           const a = analyze(Array.isArray(games) ? games : []);
           // Nothing to say and nothing played — better to stay quiet than to send an empty week.
           if (!a.games) { results.push({ profile: sub.profile, skipped: "no games" }); continue; }
-          const out = await send({ to: sub.email, ...renderDigest(a, { who: whoseGames(sub.profile, sub.name) }) });
+          const out = await send({ to: sub.email, ...(await renderDigest(a, { who: whoseGames(sub.profile, sub.name) })) });
           results.push({ profile: sub.profile, sent: out.sent, reason: out.reason, findings: a.worse.length });
         } catch (e) {
           results.push({ profile: sub.profile, error: e?.message || "failed" });

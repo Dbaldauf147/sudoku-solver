@@ -116,6 +116,20 @@ if (json["vercel.json"]) {
   }
 }
 
+// ---- the digest's charts have to draw: when they can't, the mail just goes out without them ----
+// Needs the native renderer, so it's skipped on a checkout with nothing installed, never on Vercel.
+if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
+  try {
+    process.chdir(ROOT);   // where the fonts are looked up from, as in the deployed function
+    const { chartPNG } = await import("../lib/digest-chart.js");
+    const png = await chartPNG([{ v: 1, when: "Jan 1" }, { v: 2, when: "Jan 2" }], "#f59e0b", String);
+    if (png.readUInt32BE(0) !== 0x89504e47) throw new Error("the renderer didn't return a PNG");
+  } catch (err) { fail("lib/digest-chart.js", `couldn't draw a chart (is \`npm ci\` up to date?) — ${err.message}`); }
+  if (!json["vercel.json"]?.functions?.["api/digest.js"]?.includeFiles?.startsWith("lib/fonts/")) {
+    fail("vercel.json", "api/digest.js needs includeFiles for lib/fonts, or its charts have no fonts once deployed.");
+  }
+}
+
 // ---- report ----
 if (problems.length) {
   console.error(`\ncheck: ${problems.length} problem${problems.length === 1 ? "" : "s"} — not shipping this.\n`);

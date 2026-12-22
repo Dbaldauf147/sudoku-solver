@@ -13,7 +13,8 @@
       "maxDuration": 20
     },
     "api/digest.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "lib/fonts/**"
     },
     "api/games.js": {
       "maxDuration": 15
