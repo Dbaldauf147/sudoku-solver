@@ -495,6 +495,11 @@ stall patterns, mistake rates and hint counts where your recent games trail the
 ones before them. Improvements get a short closing list; the body is the
 slippage, because that's the part you wouldn't go looking for.
 
+Each profile has its own subscription, and the email says which one it is
+about. An address that looks like a typo of a big provider (`gmai.com`) is
+questioned when you enter it; one saved before that check existed is held, not
+mailed, and Settings says so.
+
 Every comparison is made **inside one difficulty**. Pooling them is the trap
 here: a fortnight of Hard puzzles would make every technique look like it had
 slowed down when all that changed was what you chose to play. A finding needs
@@ -762,18 +767,21 @@ Errors come back as `{ "error": "<message>" }` with a 4xx/5xx status.
 // -> { "ok": true, "sent": true, "to": "...", "subject": "..." }
 
 // subscribe / unsubscribe the weekly job (needs ?profile=<id>)
-{ "email": "you@example.com" }   // -> { "ok": true, "subscribed": true }
+{ "email": "you@example.com", "name": "Dan" }   // -> { "ok": true, "subscribed": true }
+// a likely typo is refused: 400 { "error": "...", "suggestion": "you@gmail.com" }
+// send it again with "confirmed": true to keep the address as typed (also applies to "to")
 { "unsubscribe": true }          // -> { "ok": true, "subscribed": false }
 ```
 
-`GET /api/digest?status=1&profile=<id>` → `{ subscribed, email, mailer, provider, from, sharedSender, store }`,
+`GET /api/digest?status=1&profile=<id>` → `{ subscribed, email, suggestion, mailer, provider, from, sharedSender, store }`,
 where `provider` is `"gmail"`, `"resend"` or `null`. This is what the Settings
 checklist reads.
 
 `GET /api/digest` with no query is the cron entry point: it mails every
 subscriber, reading each profile's history from the store, and returns a
 per-subscriber result list. Subscribers with no recorded games are skipped
-rather than mailed an empty week.
+rather than mailed an empty week, and so are saved addresses that look mistyped
+and were never confirmed.
 
 `GET /api/nyt-sudoku?difficulty=easy|medium|hard`
 

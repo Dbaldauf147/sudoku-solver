@@ -2,7 +2,9 @@
 //
 //   GET  /api/digest                                  -> cron entry: mail every subscriber
 //   GET  /api/digest?status=1&profile=…               -> { subscribed, email }
-//   POST /api/digest?profile=…  { email }             -> subscribe (or change the address)
+//   POST /api/digest?profile=…  { email, name }       -> subscribe (or change the address)
+//                                                        a likely typo is refused with `suggestion`;
+//                                                        resend with `confirmed: true` to keep it
 //   POST /api/digest?profile=…  { unsubscribe: true } -> stop
 //   POST /api/digest  { games, to, preview }          -> analyse these games; mail them, or with
 //                                                        `preview` just return the rendered digest
@@ -35,6 +37,7 @@
 
 import { Redis } from "@upstash/redis";
 import { analyze, renderDigest } from "../lib/digest.js";
+import { suggestEmail } from "../lib/email-typos.js";
 
 const REST_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const REST_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -69,6 +72,14 @@ const cleanProfile = (v) => String(v || "").replace(/[^a-zA-Z0-9_-]/g, "").slice
 // Deliberately loose — the mail provider is the real validator. This only rejects what is
 // obviously not an address, so a legitimate but unusual one is never turned away here.
 const validEmail = (v) => typeof v === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) && v.length <= 254;
+// Refuses a likely typo with the address it was probably meant to be. The app offers both; sending
+// `confirmed` back is how someone who really is at a lookalike domain keeps what they typed.
+const typoError = (suggestion) => ({ error: `That address looks mistyped. Did you mean ${suggestion}?`, suggestion });
+const cleanName = (v) => (typeof v === "string" ? v.trim().slice(0, 60) : "");
+// Whose games a digest is about, said in the mail itself. Every profile has its own subscription,
+// so without this a digest for an old or empty one looks exactly like yours with the numbers wrong.
+// Subscriptions made before names were stored fall back to the code the app shows for a profile.
+const whoseGames = (profile, name) => (!profile ? "Guest (no profile)" : cleanName(name) || `profile ${profile.slice(0, 6)}`);
 
 async function sendViaGmail({ to, subject, html, text }) {
   // Imported here rather than at the top of the file: preview, status and subscribe make up most
@@ -127,12 +138,14 @@ export default async function handler(req, res) {
   try {
     // --- send-now / preview: games come in the request, no store needed ---
     if (req.method === "POST" && req.body && Array.isArray(req.body.games)) {
-      const { games, to, preview } = req.body;
-      const digest = renderDigest(analyze(games));
+      const { games, to, preview, confirmed, name } = req.body;
+      const digest = renderDigest(analyze(games), { who: whoseGames(cleanProfile(req.query.profile), name) });
       if (preview || !to) {
         return res.status(200).json({ ...digest, configured: !!mailer().provider, sent: false });
       }
       if (!validEmail(to)) return res.status(400).json({ error: "That doesn't look like an email address." });
+      const meant = !confirmed && suggestEmail(to);
+      if (meant) return res.status(400).json(typoError(meant));
       const out = await send({ to: to.trim(), ...digest });
       if (!out.sent) {
         return res.status(out.reason === "no-mailer" ? 501 : 502)
@@ -161,6 +174,8 @@ export default async function handler(req, res) {
       return res.status(200).json({
         subscribed: !!sub,
         email: sub ? sub.email : null,
+        // Set when the saved address looks mistyped, which also means the weekly job is holding it.
+        suggestion: sub && !sub.confirmed ? suggestEmail(sub.email) : null,
         mailer: !!m.provider,
         provider: m.provider,   // "gmail" · "resend" · null — the panel names it
         store: true,   // this branch is only reached with the store connected
@@ -181,7 +196,10 @@ export default async function handler(req, res) {
       }
       const email = req.body && req.body.email;
       if (!validEmail(email)) return res.status(400).json({ error: "That doesn't look like an email address." });
-      rest.push({ profile, email: String(email).trim(), since: Date.now() });
+      const confirmed = req.body.confirmed === true;
+      const meant = !confirmed && suggestEmail(email);
+      if (meant) return res.status(400).json(typoError(meant));
+      rest.push({ profile, email: String(email).trim(), name: cleanName(req.body.name), confirmed, since: Date.now() });
       await redis.set(SUBS_KEY, rest);
       return res.status(200).json({ ok: true, subscribed: true, email: String(email).trim(), mailer: !!mailer().provider });
     }
@@ -196,11 +214,14 @@ export default async function handler(req, res) {
       const results = [];
       for (const sub of subs) {
         try {
+          // Subscriptions saved before the typo check existed. Better to send nothing than to mail
+          // someone's play history to whoever owns the lookalike domain; Settings says it's held.
+          if (!sub.confirmed && suggestEmail(sub.email)) { results.push({ profile: sub.profile, skipped: "address looks mistyped" }); continue; }
           const games = await redis.get(sub.profile ? `${STATS_KEY}:${sub.profile}` : STATS_KEY);
           const a = analyze(Array.isArray(games) ? games : []);
           // Nothing to say and nothing played — better to stay quiet than to send an empty week.
           if (!a.games) { results.push({ profile: sub.profile, skipped: "no games" }); continue; }
-          const out = await send({ to: sub.email, ...renderDigest(a) });
+          const out = await send({ to: sub.email, ...renderDigest(a, { who: whoseGames(sub.profile, sub.name) }) });
           results.push({ profile: sub.profile, sent: out.sent, reason: out.reason, findings: a.worse.length });
         } catch (e) {
           results.push({ profile: sub.profile, error: e?.message || "failed" });
