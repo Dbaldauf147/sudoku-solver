@@ -3495,8 +3495,11 @@
           : "not connected. The weekly job has nothing to read and can't hold a subscription. Preview and Send now still work — they use this device's games."}</li>`);
 
         if (j.store) {
-          rows.push(`<li>${mark(j.subscribed)} <b>Weekly email</b> — ${j.subscribed
-            ? `on, going to ${esc(j.email)} every Monday.`
+          const who = esc(profile ? profile.name : "Guest");
+          rows.push(`<li>${mark(j.subscribed && !j.suggestion)} <b>Weekly email</b> — ${j.suggestion
+            ? `on hold for ${who}: ${esc(j.email)} looks mistyped, so nothing is being sent. Did you mean ${esc(j.suggestion)}? Correct it below and update the address.`
+            : j.subscribed
+            ? `on for ${who}, going to ${esc(j.email)} every Monday. Each profile has its own.`
             : "off. Add an address and turn it on."}</li>`);
         }
 
@@ -3515,8 +3518,8 @@
           rows.push(`<li>${mark(true)} <b>Sender</b> — ${esc(j.from)}</li>`);
         }
 
-        box.innerHTML = `<span class="dg-state ${j.subscribed ? "dg-on" : "dg-off"}">${
-          j.subscribed ? "Weekly email is on." : "Weekly email is off."}</span><ul class="dg-checks">${rows.join("")}</ul>`;
+        box.innerHTML = `<span class="dg-state ${j.subscribed && !j.suggestion ? "dg-on" : "dg-off"}">${
+          j.suggestion ? "Weekly email is on hold." : j.subscribed ? "Weekly email is on." : "Weekly email is off."}</span><ul class="dg-checks">${rows.join("")}</ul>`;
       }
 
       // What actually lands in the inbox, rather than a description of it. The HTML goes in an
@@ -3573,22 +3576,38 @@
       // weekly job is the only part that needs the store.
       async function digestPost(body) {
         const r = await fetch(`/api/digest${profileParam().replace(/^&/, "?")}`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+          method: "POST", headers: { "Content-Type": "application/json" },
+          // The name goes along so the mail can say whose games it's about.
+          body: JSON.stringify({ name: profile ? profile.name : "", ...body }),
         });
         let j = {};
         try { j = await r.json(); } catch {}
         return { ok: r.ok, status: r.status, j };
       }
+      // The service thinks the address is a typo (someone@gmai.com). It can't be sure, so both
+      // readings are offered, and `retry` picks up whatever was being attempted.
+      function digestOfferFix(typed, suggestion, retry) {
+        const box = document.getElementById("digestBox");
+        if (!box) return;
+        box.innerHTML = `<span class="dg-state">Did you mean ${esc(suggestion)}?</span>
+          <div class="sync-actions"><button class="primary" data-fix="1">Use ${esc(suggestion)}</button><button data-fix="0">Keep ${esc(typed)}</button></div>`;
+        box.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = () => {
+          if (b.dataset.fix === "1") document.getElementById("digestEmail").value = suggestion;
+          retry(b.dataset.fix === "0");
+        }));
+      }
       function wireDigestControls() {
         const save = document.getElementById("digestSave");
         if (!save) return;
-        save.onclick = async () => {
+        const turnOn = async (confirmed) => {
           const email = digestAddress(); if (!email) return;
           digestSay("Turning on…");
-          const { ok, status, j } = await digestPost({ email });
+          const { ok, status, j } = await digestPost({ email, confirmed });
+          if (!ok && j.suggestion) return digestOfferFix(email, j.suggestion, turnOn);
           if (!ok) return digestSay(j.error || (status === 501 ? "No cloud store connected, so the weekly job has nothing to read." : "Couldn't turn the digest on."), "off");
           renderDigestState();
         };
+        save.onclick = () => turnOn(false);
         document.getElementById("digestOff").onclick = async () => {
           digestSay("Turning off…");
           const { ok, j } = await digestPost({ unsubscribe: true });
@@ -3604,10 +3623,11 @@
           await renderDigestState();
           showDigestPreview(j);
         };
-        document.getElementById("digestSend").onclick = async () => {
+        const sendNow = async (confirmed) => {
           const email = digestAddress(); if (!email) return;
           digestSay("Sending…");
-          const { ok, j } = await digestPost({ games: lsGet(STATS_KEY), to: email });
+          const { ok, j } = await digestPost({ games: lsGet(STATS_KEY), to: email, confirmed });
+          if (!ok && j.suggestion) return digestOfferFix(email, j.suggestion, sendNow);
           if (!ok) {
             // `detail` is the mail provider's own words, and it's usually the whole answer — an
             // unverified domain, or the shared sender refusing an address that isn't the account's.
@@ -3621,6 +3641,7 @@
           }
           digestSay(`Sent to ${email} — “${j.subject}”.`, "on");
         };
+        document.getElementById("digestSend").onclick = () => sendNow(false);
       }
       // What sync is actually doing on this device, in the terms that decide it: is a store connected
       // at all, which profile namespace is this device reading, and do the local and cloud copies
