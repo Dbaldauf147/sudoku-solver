@@ -131,6 +131,13 @@ async function send(mail) {
   return { sent: false, reason: "no-mailer" };
 }
 
+// Subscriptions their owner asked to stop but can't easily reach from the app: a profile's id comes
+// from its name and passphrase, so one nobody signs into any more has no Turn off button to press.
+// `profile` is the six-character code the mail shows. The next weekly run deletes the subscription
+// instead of mailing it. Only ones made before the date count, so turning it on again still works.
+const STOPPED = [{ profile: "1a76c2", before: Date.UTC(2026, 11, 29) }];
+const isStopped = (sub) => STOPPED.some((x) => String(sub.profile || "").startsWith(x.profile) && (sub.since || 0) < x.before);
+
 async function readSubs() {
   const v = await redis.get(SUBS_KEY);
   return Array.isArray(v) ? v : [];
@@ -214,7 +221,9 @@ export default async function handler(req, res) {
       if (secret && req.headers.authorization !== `Bearer ${secret}`) {
         return res.status(401).json({ error: "Unauthorized" });
       }
-      const subs = await readSubs();
+      const saved = await readSubs();
+      const subs = saved.filter((s) => !isStopped(s));
+      if (subs.length !== saved.length) await redis.set(SUBS_KEY, subs);
       const results = [];
       for (const sub of subs) {
         try {
