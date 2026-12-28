@@ -477,6 +477,12 @@ board shows a short **profile code** — if it differs between your phone and yo
 laptop, sign in on both with exactly the same name and passphrase and they'll
 converge. (Both are whitespace-trimmed, so a keyboard that slips in a trailing
 space can't quietly split a profile in two.)
+
+Signing in checks what's there first. A name and passphrase with no games behind
+them, or a second profile under the name you're already using, is asked about
+rather than opened. The profile dialog also lists **the profiles this device has
+used**, each with its code, games played and last game, and switches between them
+without the passphrase. That means anyone using the device can switch too.
 - **`api/parse-sudoku-image.js`** — a Vercel serverless function that forwards
   the screenshot to Claude Vision and returns the parsed grid as a `9×9` array
   of numbers (`0` = empty).

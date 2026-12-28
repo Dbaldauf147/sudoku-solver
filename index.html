@@ -642,6 +642,16 @@
       .profile-modal input { background: var(--panel); color: var(--text); border: 1px solid var(--line);
         border-radius: 8px; padding: 10px 12px; font-size: 0.95rem; width: 100%; }
       .profile-modal .actions { justify-content: center; margin-top: 4px; }
+      .profile-modal { max-height: 92vh; overflow-y: auto; }
+      #profileConfirm { border: 1px solid var(--warn); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; font-size: 0.92rem; line-height: 1.45; }
+      #profileConfirm .actions { justify-content: flex-start; margin-top: 10px; }
+      #profileList { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+      #profileList h3 { margin: 0 0 8px; font-size: 0.95rem; }
+      #profileList .pf-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+      #profileList .pf-row + .pf-row { border-top: 1px solid var(--line); }
+      #profileList .pf-name { font-weight: 600; overflow-wrap: anywhere; }
+      #profileList .k { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+      #profileList button { flex: none; }
       .backup-actions { flex-direction: column; align-items: stretch; }
       .backup-actions > * { width: 100%; text-align: center; }
       .backup-restore { display: block; }
@@ -949,10 +959,12 @@
           <label>Passphrase <span class="k">(optional, keeps your data private)</span>
             <input id="profilePass" type="password" placeholder="••••••" autocomplete="off" />
           </label>
+          <div id="profileConfirm" role="alert" hidden></div>
           <div class="actions">
             <button id="profileSignout">Sign out</button>
-            <button id="profileSave" class="primary">Save</button>
+            <button id="profileSave" class="primary">Sign in</button>
           </div>
+          <div id="profileList" hidden></div>
         </div>
       </div>
 
@@ -1169,6 +1181,17 @@
         ABANDON_SINCE_KEY = "sudoku-coach:abandoned-since" + suffix;
       }
       applyProfileKeys();
+      // The names this device has seen, by profile id. An id is a one-way hash, so without this a
+      // profile you've signed out of could only be listed by its code.
+      const PROFILE_NAMES_KEY = "sudoku-coach:profile-names";
+      function profileNames() { try { return JSON.parse(localStorage.getItem(PROFILE_NAMES_KEY)) || {}; } catch { return {}; } }
+      function rememberProfileName(p) {
+        if (!p || !p.id || !p.name) return;
+        const names = profileNames();
+        if (names[p.id] === p.name) return;
+        try { localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify({ ...names, [p.id]: p.name })); } catch {}
+      }
+      rememberProfileName(profile);
       // Stamped on first run so the finish rate knows how far back it can honestly look. Switching
       // profiles reloads the page, so reading it once here keeps it in step with the active profile.
       //
@@ -1279,7 +1302,8 @@
         const prof = document.getElementById("profileModal");
         if (prof && !prof.hidden) {
           if (e.key === "Escape") prof.hidden = true;
-          else if (e.key === "Enter") document.getElementById("profileSave").click();
+          // Enter on a focused button already presses that button.
+          else if (e.key === "Enter" && !(e.target.closest && e.target.closest("button"))) document.getElementById("profileSave").click();
           return; // let the inputs receive all other keys (incl. digits) instead of the board
         }
         const bk = document.getElementById("backupModal");
@@ -2849,38 +2873,142 @@
         document.getElementById("profileMsg").textContent = profile
           ? `Signed in as “${profile.name}” (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — sign in there with exactly the same name and passphrase to bring them together.`
           : "Set a profile to keep your history, stats, and saved games separate from other players on this site. Add a passphrase to keep them private across devices.";
+        hideProfileConfirm();
         profileModal.hidden = false;
+        renderProfileList();
         setTimeout(() => document.getElementById("profileName").focus(), 0);
       }
+      const profileConfirm = document.getElementById("profileConfirm"), profileSaveBtn = document.getElementById("profileSave");
+      let profileCheck = 0;   // a newer attempt, or an edited field, makes an older check's answer moot
+      function hideProfileConfirm() {
+        profileCheck++;
+        profileConfirm.hidden = true; profileConfirm.innerHTML = "";
+        profileSaveBtn.disabled = false; profileSaveBtn.textContent = "Sign in";
+      }
+      function switchProfile(next) {
+        if (next) { rememberProfileName(next); localStorage.setItem(PROFILE_KEY, JSON.stringify({ name: next.name, id: next.id })); }
+        else localStorage.removeItem(PROFILE_KEY);
+        location.reload(); // reload so every store re-reads under the new profile namespace
+      }
+      function confirmProfile(html, goLabel, next) {
+        profileConfirm.innerHTML = `${html}<div class="actions"><button data-act="back" class="primary">Go back</button><button data-act="go">${goLabel}</button></div>`;
+        profileConfirm.querySelector('[data-act="back"]').onclick = () => { hideProfileConfirm(); document.getElementById("profilePass").focus(); };
+        profileConfirm.querySelector('[data-act="go"]').onclick = () => switchProfile(next);
+        profileConfirm.hidden = false;
+        profileConfirm.scrollIntoView({ block: "nearest" });
+      }
+      // Any name and passphrase make a valid id, so a typo used to open a new, empty profile without a
+      // word, and the history looked lost. Nothing is entered now until it's known what's there: a
+      // profile with no games, or a second one under the name you're already using, is asked about.
       async function saveProfile() {
         const name = document.getElementById("profileName").value.trim();
         const pass = document.getElementById("profilePass").value;
         if (!name) { document.getElementById("profileMsg").textContent = "Enter a profile name first."; return; }
+        hideProfileConfirm();
+        const check = profileCheck;
+        profileSaveBtn.disabled = true; profileSaveBtn.textContent = "Checking…";
         let id = await deriveProfileId(name, pass);
+        if (profile && profile.id === id) { if (check === profileCheck) profileModal.hidden = true; return; }
+        let found = await profileHolds(id);
         // Passphrases used to be hashed exactly as typed. If this one has surrounding whitespace the
         // old id differs from the new one, so adopt the old id when it's the one holding the data —
         // signing in must never land you on an empty profile.
-        if (pass !== pass.trim()) {
+        if (pass !== pass.trim() && !found.any) {
           const legacyId = await deriveProfileId(name, pass, true);
-          if (legacyId !== id && !(await profileHasData(id)) && (await profileHasData(legacyId))) id = legacyId;
+          if (profile && profile.id === legacyId) { if (check === profileCheck) profileModal.hidden = true; return; }
+          const legacy = await profileHolds(legacyId);
+          if (legacy.any) { id = legacyId; found = legacy; }
         }
-        if (profile && profile.id === id) { profileModal.hidden = true; return; }
-        localStorage.setItem(PROFILE_KEY, JSON.stringify({ name, id }));
-        location.reload(); // reload so every store re-reads under the new profile namespace
+        if (check !== profileCheck) return;
+        profileSaveBtn.disabled = false; profileSaveBtn.textContent = "Sign in";
+        const next = { name, id }, who = `“${esc(name)}”`, code = `code ${id.slice(0, 6)}`;
+        const typed = pass.trim() ? "that passphrase" : "no passphrase";
+        const sameName = profile && profile.name.trim().toLowerCase() === name.toLowerCase();
+        if (!found.any && !found.sure) {
+          confirmProfile(`<b>Couldn't check this profile.</b> The cloud didn't answer, so there's no telling whether ${who} with ${typed} (${code}) has any games.`, "Sign in anyway", next);
+        } else if (!found.any) {
+          confirmProfile(`<b>No games found for ${who} with ${typed}.</b> If you've played under this name before, the passphrase is different from the one you used then. Check it and try again.`, "Start a new profile", next);
+        } else if (sameName) {
+          confirmProfile(`<b>This is a different ${who}.</b> It has ${describeGames(found)} (${code}). The one you're using now has ${describeGames(localHoldings(profile.id))} (code ${profileCode()}).`, "Switch to it", next);
+        } else switchProfile(next);
       }
-      // Does this profile id have anything stored — locally or in the cloud? Used to pick the right id
-      // when a legacy (untrimmed-passphrase) namespace exists alongside the normalised one.
-      async function profileHasData(id) {
-        for (const k of ["sudoku-coach:games", "sudoku-coach:stats"]) {
-          try { if ((JSON.parse(localStorage.getItem(`${k}:${id}`)) || []).length) return true; } catch {}
-        }
-        for (const c of ["library", "stats"]) {
-          try {
-            const r = await fetch(`/api/games?collection=${c}&profile=${encodeURIComponent(id)}`);
-            if (r.ok && (((await r.json()).games) || []).length) return true;
-          } catch {}
-        }
-        return false;
+      // ---- what a profile holds, here and in the cloud ----
+      const idSuffix = (id) => (id ? ":" + id : "");
+      function localHoldings(id) {
+        const list = (k) => { try { const v = JSON.parse(localStorage.getItem(`sudoku-coach:${k}${idSuffix(id)}`)); return Array.isArray(v) ? v : []; } catch { return []; } };
+        const current = id === (profile ? profile.id : "");
+        return holdings(current ? lsGet(STATS_KEY) : list("stats"), list("games"));
+      }
+      function holdings(stats, saved) {
+        return { played: stats.length, saved: saved.length, last: stats.reduce((m, g) => Math.max(m, (g && (g.finishedAt || g.startedAt)) || 0), 0) };
+      }
+      async function cloudHoldings(id) {
+        const get = async (c) => {
+          const r = await fetch(`/api/games?collection=${c}${id ? `&profile=${encodeURIComponent(id)}` : ""}`, { cache: "no-store" });
+          if (r.status === 501) return [];   // no store connected: this device's copy is all there is
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return (await r.json()).games || [];
+        };
+        const [stats, saved, active] = await Promise.all([get("stats"), get("library"), get("active")]);
+        return { ...holdings(stats, saved), active: !!(active[0] && !active[0].cleared) };
+      }
+      // Both copies together. `sure` is false when the cloud couldn't be asked, which is not the same
+      // as it having nothing.
+      async function profileHolds(id) {
+        const here = localHoldings(id);
+        let cloud = null;
+        try { cloud = await cloudHoldings(id); } catch {}
+        const h = {
+          played: Math.max(here.played, cloud ? cloud.played : 0), saved: Math.max(here.saved, cloud ? cloud.saved : 0),
+          last: Math.max(here.last, cloud ? cloud.last : 0), sure: !!cloud,
+        };
+        h.any = !!(h.played || h.saved || (cloud && cloud.active));
+        return h;
+      }
+      function describeGames(h) {
+        const when = h.last ? `, last played ${new Date(h.last).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : "";
+        return `<b>${h.played}</b> game${h.played === 1 ? "" : "s"} played${when}`;
+      }
+      // ---- the profiles this device has used ----
+      // Every profile leaves its own keys behind when you switch away, which is enough to come back to
+      // it without the passphrase. Any key counts, not just the history: a device too full to keep
+      // the games still has the small ones, and the cloud says what the profile holds.
+      function deviceProfileIds() {
+        const ids = new Set();
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const m = /^sudoku-coach:[a-zA-Z-]+:([0-9a-f]{16})$/.exec(localStorage.key(i) || "");
+            if (m) ids.add(m[1]);
+          }
+        } catch {}
+        for (const id of Object.keys(profileNames())) ids.add(id);
+        return [...ids];
+      }
+      let profileListRun = 0;
+      async function renderProfileList() {
+        const box = document.getElementById("profileList"), run = ++profileListRun, names = profileNames();
+        const current = profile ? profile.id : "";
+        const rows = ["", ...deviceProfileIds()].map((id) => ({ id, name: id ? names[id] || "" : "Guest", h: { ...localHoldings(id), sure: false }, checking: true }));
+        const draw = () => {
+          if (run !== profileListRun) return;
+          // An empty one is only a wrong passphrase someone once typed, so it isn't offered.
+          const show = rows.filter((x) => x.id === current || x.h.played || x.h.saved || x.h.any || (x.id && !x.checking && !x.h.sure))
+            .sort((a, b) => b.h.played - a.h.played || b.h.last - a.h.last);
+          box.hidden = show.length < 2;
+          box.innerHTML = `<h3>Profiles on this device</h3>` + show.map((x) => `<div class="pf-row" data-id="${x.id}">
+            <div><div class="pf-name">${esc(x.name || "Unnamed profile")}${x.id ? ` <span class="k">code ${x.id.slice(0, 6)}</span>` : ""}</div>
+            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.sure ? "" : " · couldn't check the cloud"}</div></div>
+            ${x.id === current ? `<span class="k">In use</span>` : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.name || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
+          box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => {
+            const row = rows.find((x) => x.id === b.dataset.use);
+            if (!row.id) return switchProfile(null);
+            // Profiles used before names were kept. The name is only a label, so any will do.
+            const name = row.name || (prompt("What should this profile be called on this device?", profile ? profile.name : "") || "").trim();
+            if (name) switchProfile({ name, id: row.id });
+          }));
+        };
+        draw();
+        await Promise.all(rows.map(async (x) => { x.h = await profileHolds(x.id); x.checking = false; draw(); }));
       }
       // "Playing as" chip at the top of the ⚙ menu — shows Guest vs the active profile, opens the
       // profile dialog. It replaces the separate "Profile" item the menu used to carry: same action,
@@ -2892,11 +3020,11 @@
       }
       renderWhoami();
       whoamiEl.addEventListener("click", openProfile);
-      document.getElementById("profileSave").addEventListener("click", saveProfile);
+      profileSaveBtn.addEventListener("click", saveProfile);
+      for (const f of ["profileName", "profilePass"]) document.getElementById(f).addEventListener("input", hideProfileConfirm);
       document.getElementById("profileSignout").addEventListener("click", () => {
         if (!confirm("Sign out of this profile? Your data stays saved and you can sign back in with the same name and passphrase.")) return;
-        localStorage.removeItem(PROFILE_KEY);
-        location.reload();
+        switchProfile(null);
       });
       profileModal.addEventListener("click", (e) => { if (e.target === profileModal) profileModal.hidden = true; });
 
