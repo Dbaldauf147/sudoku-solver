@@ -507,13 +507,18 @@ both a meaningful size and enough games either side of the comparison before it
 is reported, and one technique slipping across several difficulties is rolled up
 into a single row rather than three.
 
-Under the findings the email carries **your solve times**, one card per
-difficulty in the same shape as the Stats screen's: the heading and its trend,
-the chart, and the four figures — average, last five, best, most recent. The
-chart is the app's own, covering every solved game, drawn on the server as a PNG
-(`lib/digest-chart.js`) and embedded in the message. Mail clients throw `<svg>`
-away, and dark mode recolours everything in an email except its pictures. If the
-renderer can't load, the email still goes out with the figures and no charts.
+The email opens with **your overall solve times**, Easy, Medium and Hard side by
+side: the average, how your recent games compare, and the app's own solve-time
+chart. Under that, each finding is a **trendline** instead of a sentence: a dot
+per game, a line through them, and the before and now levels being compared,
+with the recent games shaded. A solve-time finding isn't drawn twice; it's the
+chart at the top. On a phone the charts stack. The plain-text version still
+spells everything out.
+
+The charts are drawn on the server as PNGs (`lib/digest-chart.js`) and embedded
+in the message. Mail clients throw `<svg>` away, and dark mode recolours
+everything in an email except its pictures. If the renderer can't load, the
+email still goes out, with each finding's sentence in place of its chart.
 
 **Preview** shows the actual email — the HTML that lands in the inbox, rendered
 in an isolated frame, with a **Plain text** tab for the fallback some clients

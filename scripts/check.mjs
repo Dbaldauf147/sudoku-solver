@@ -121,9 +121,12 @@ if (json["vercel.json"]) {
 if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
   try {
     process.chdir(ROOT);   // where the fonts are looked up from, as in the deployed function
-    const { chartPNG } = await import("../lib/digest-chart.js");
-    const png = await chartPNG([{ v: 1, when: "Jan 1" }, { v: 2, when: "Jan 2" }], "#f59e0b", String);
-    if (png.readUInt32BE(0) !== 0x89504e47) throw new Error("the renderer didn't return a PNG");
+    const { chartSVG, trendSVG, svgToPNG } = await import("../lib/digest-chart.js");
+    const pts = [{ v: 1, when: "Jan 1", recent: false }, { v: 2, when: "Jan 2", recent: true }];
+    for (const svg of [chartSVG(pts, "#f59e0b", String), trendSVG(pts, { before: 1, now: 2, color: "#dc2626", fmt: String })]) {
+      if (/NaN|undefined/.test(svg)) throw new Error("a chart came out with broken coordinates");
+      if ((await svgToPNG(svg)).readUInt32BE(0) !== 0x89504e47) throw new Error("the renderer didn't return a PNG");
+    }
   } catch (err) { fail("lib/digest-chart.js", `couldn't draw a chart (is \`npm ci\` up to date?) — ${err.message}`); }
   if (!json["vercel.json"]?.functions?.["api/digest.js"]?.includeFiles?.startsWith("lib/fonts/")) {
     fail("vercel.json", "api/digest.js needs includeFiles for lib/fonts, or its charts have no fonts once deployed.");
