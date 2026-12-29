@@ -5868,8 +5868,6 @@
         const early = avg(vals.slice(0, half)), late = avg(vals.slice(-half));
         if (!early) return "";
         const pct = Math.round(((late - early) / early) * 100);
-        // worded as "than your early games" so it can't be read as the short-term last-5 note in the
-        // averages card above, which answers a different question
         const tip = `title="Your newer ${half} game${half === 1 ? "" : "s"} against your older ${half}"`;
         if (pct <= -5) return `<span class="trend down" ${tip}>▼ ${Math.abs(pct)}% faster than your early games</span>`;
         if (pct >= 5) return `<span class="trend up" ${tip}>▲ ${pct}% slower than your early games</span>`;
@@ -6208,23 +6206,18 @@
       // you actually quote to yourself.
       function avgTimesHTML(games, diffs) {
         const rows = diffs.map((d) => {
-          const solved = games.filter((g) => g.solved && g.difficulty === d).sort((a, b) => (a.finishedAt || a.startedAt) - (b.finishedAt || b.startedAt));
+          const solved = games.filter((g) => g.solved && g.difficulty === d).sort((a, b) => a.startedAt - b.startedAt);
           if (!solved.length) return null;
           const times = solved.map((g) => g.totalMs);
-          const recent = times.slice(-5);
           const moves = games.filter((g) => g.difficulty === d).flatMap((g) => g.moves || []).filter((m) => typeof m.dt === "number");
-          return { d, n: times.length, avg: mean(times), recent: mean(recent), rn: recent.length, best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)) };
+          return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)) };
         }).filter(Boolean);
         if (!rows.length) return "";
         return `<div class="card avg-card"><div class="avg-head"><b>Your averages</b> <span class="k">across every solved game</span></div>
           ${rows.map((r) => {
-            const delta = r.avg ? Math.round(((r.recent - r.avg) / r.avg) * 100) : 0;
-            const cls = delta <= -5 ? "down" : delta >= 5 ? "up" : "flat";
-            // "lately" = last few solves against the all-time average; the charts below carry the long-run trend
-            const note = r.rn < 2 ? "" : `<span class="trend ${cls}" title="Your last ${r.rn} solves against your average">${delta <= -5 ? `▼ ${Math.abs(delta)}% faster lately` : delta >= 5 ? `▲ ${delta}% slower lately` : "about your usual lately"}</span>`;
             return `<div class="avg-row">
-              <div class="avg-top"><span class="avg-d" style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">${esc(r.d)}</span><span class="avg-note">${note}</span></div>
-              <div class="avg-figs"><b>${fmtTime(r.avg)}</b> <span class="k">avg over ${r.n} solve${r.n === 1 ? "" : "s"}</span> · <b>${fmtTime(r.recent)}</b> <span class="k">last ${r.rn}</span> · <b>${fmtTime(r.best)}</b> <span class="k">best</span> · <b>${fmtDt(r.perMove)}</b> <span class="k">per move</span></div>
+              <div class="avg-top"><span class="avg-d" style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">${esc(r.d)}</span><span class="avg-note">${r.trend}</span></div>
+              <div class="avg-figs"><b>${fmtTime(r.avg)}</b> <span class="k">avg over ${r.n} solve${r.n === 1 ? "" : "s"}</span> · <b>${fmtTime(r.best)}</b> <span class="k">best</span> · <b>${fmtDt(r.perMove)}</b> <span class="k">per move</span></div>
             </div>`;
           }).join("")}
         </div>`;
@@ -7616,10 +7609,9 @@
             };
           });
           const vals = pts.map((p) => p.v), avg = mean(vals);
-          const recent = vals.slice(-5), rAvg = mean(recent);
           diffTrend += `<div class="card"><b style="color:${DIFF_COLORS[d] || "var(--accent)"}">${d}</b> · ${pts.length} solved · ${trendNote(vals)}
             ${solveTimeChart(pts, DIFF_COLORS[d] || "var(--accent)")}
-            <span class="k"><b>${fmtTime(avg)}</b> average · <b>${fmtTime(rAvg)}</b> over your last ${recent.length} · <b>${fmtTime(Math.min(...vals))}</b> best · <b>${fmtTime(vals[vals.length - 1])}</b> most recent</span></div>`;
+            <span class="k"><b>${fmtTime(avg)}</b> average · <b>${fmtTime(Math.min(...vals))}</b> best</span></div>`;
         }
         if (!diffTrend) diffTrend = '<div class="card">Solve a few puzzles and your times will chart here, so you can watch them drop.</div>';
         // The averages panel sits above the toggle, so the level is on screen whichever chart is showing.
@@ -7662,10 +7654,10 @@
         let techTrend = "";
         for (const r of techTrendRows) {
           const color = TECH_COLORS[r.t] || "#94a3b8";
-          const vals = r.pts.map((p) => p.v), recent = vals.slice(-5);
+          const vals = r.pts.map((p) => p.v);
           techTrend += `<div class="card tt-card" data-tt="${esc(r.t)}" role="button" tabindex="0" title="Tap to see moves over time"><b style="color:${color}">${esc(r.t)}</b> · ${r.pts.length} game${r.pts.length === 1 ? "" : "s"} · ${r.total} move${r.total === 1 ? "" : "s"} · ${trendNote(vals)}
             ${solveTimeChart(r.pts, color, { fmt: fmtDt, noun: "game", aria: `${r.t}: median time per choice per game` })}
-            <span class="k">median time per choice · <b>${fmtDt(mean(vals))}</b> average · <b>${fmtDt(mean(recent))}</b> over your last ${recent.length} · <b>${fmtDt(Math.min(...vals))}</b> best · <b>${fmtDt(vals[vals.length - 1])}</b> most recent</span></div>`;
+            <span class="k">median time per choice · <b>${fmtDt(mean(vals))}</b> average · <b>${fmtDt(Math.min(...vals))}</b> best</span></div>`;
         }
         if (!techTrend) techTrend = '<div class="card">Once you\'ve played a technique across a couple of games, its trend will show here.</div>';
 
