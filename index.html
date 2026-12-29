@@ -652,6 +652,10 @@
       #profileList .pf-name { font-weight: 600; overflow-wrap: anywhere; }
       #profileList .k { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
       #profileList button { flex: none; }
+      #profileList .pf-rename { background: none; border: 0; padding: 4px 0; color: var(--accent); font-size: 0.85rem; text-decoration: underline; }
+      #profileList .pf-edit { flex: 1; min-width: 0; }
+      #profileList .pf-edit input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+      #profileList .pf-edit .actions { justify-content: flex-start; margin-top: 10px; }
       #profileLink { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; }
       #profileLink .actions { justify-content: flex-start; margin: 10px 0 0; }
       #profileLink p { margin: 10px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
@@ -1206,6 +1210,19 @@
         try { localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify({ ...names, [p.id]: p.name })); } catch {}
       }
       rememberProfileName(profile);
+      // What a profile has been renamed to, by id ("" is Guest). Kept apart from its name, because the
+      // name is half of what the id is hashed from: signing in still takes the original, so that one
+      // has to stay on record. On this device only — Guest's cloud copy is shared by every visitor.
+      const PROFILE_LABELS_KEY = "sudoku-coach:profile-labels";
+      function profileLabels() { try { return JSON.parse(localStorage.getItem(PROFILE_LABELS_KEY)) || {}; } catch { return {}; } }
+      // Blank, or the original name, goes back to the original. Returns whether it was stored.
+      function renameProfile(id, original, label) {
+        const { [id]: _, ...rest } = profileLabels();
+        const next = label && label !== original ? { ...rest, [id]: label } : rest;
+        try { localStorage.setItem(PROFILE_LABELS_KEY, JSON.stringify(next)); return true; } catch { return false; }
+      }
+      // The active profile's name as shown. `profile.name` is the one to sign in with.
+      function shownName() { return profileLabels()[profile ? profile.id : ""] || (profile ? profile.name : "Guest"); }
       // Stamped on first run so the finish rate knows how far back it can honestly look. Switching
       // profiles reloads the page, so reading it once here keeps it in step with the active profile.
       //
@@ -2885,9 +2902,7 @@
         document.getElementById("profileName").value = profile ? profile.name : "";
         document.getElementById("profilePass").value = "";
         document.getElementById("profileSignout").style.display = profile ? "" : "none";
-        document.getElementById("profileMsg").textContent = profile
-          ? `Signed in as “${profile.name}” (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — link it from here, or sign in there with exactly the same name and passphrase.`
-          : "Set a profile to keep your history, stats, and saved games separate from other players on this site. Add a passphrase to keep them private across devices.";
+        renderProfileMsg();
         hideProfileConfirm();
         document.getElementById("linkMake").hidden = !profile;
         document.getElementById("linkOut").hidden = true;
@@ -2895,6 +2910,12 @@
         profileModal.hidden = false;
         renderProfileList();
         setTimeout(() => document.getElementById("profileName").focus(), 0);
+      }
+      function renderProfileMsg() {
+        const shown = profile && shownName() !== profile.name ? `, shown here as “${shownName()}”` : "";
+        document.getElementById("profileMsg").textContent = profile
+          ? `Signed in as “${profile.name}”${shown} (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — link it from here, or sign in there with exactly the same name and passphrase.`
+          : "Set a profile to keep your history, stats, and saved games separate from other players on this site. Add a passphrase to keep them private across devices.";
       }
       const profileConfirm = document.getElementById("profileConfirm"), profileSaveBtn = document.getElementById("profileSave");
       let profileCheck = 0;   // a newer attempt, or an edited field, makes an older check's answer moot
@@ -2981,7 +3002,7 @@
         const holds = found.any ? `It has ${describeGames(found)}.` : found.sure
           ? "It has no games in the cloud yet. If the other device shows some, check that it's syncing first."
           : "The cloud didn't answer, so its games can't be shown yet.";
-        const mine = now.played ? ` What's here now, ${describeGames(now)} as ${profile ? `“${esc(profile.name)}”` : "Guest"}, stays on this device and isn't combined with it.` : "";
+        const mine = now.played ? ` What's here now, ${describeGames(now)} as “${esc(shownName())}”, stays on this device and isn't combined with it.` : "";
         confirmProfile(`<b>Use ${who} on this device?</b> ${holds} (${code})${mine}`, "Use this profile", next, true);
       }
       function openLinkFromAddress() {
@@ -3065,23 +3086,56 @@
         const box = document.getElementById("profileList"), run = ++profileListRun, names = profileNames();
         const current = profile ? profile.id : "";
         const rows = ["", ...deviceProfileIds()].map((id) => ({ id, name: id ? names[id] || "" : "Guest", h: { ...localHoldings(id), sure: false }, checking: true }));
+        let editing = null;   // the id being renamed; the cloud answers mustn't redraw over the typing
         const draw = () => {
-          if (run !== profileListRun) return;
+          if (run !== profileListRun || editing !== null) return;
+          const labels = profileLabels();
+          for (const x of rows) x.shown = labels[x.id] || x.name;
           // An empty one is only a wrong passphrase someone once typed, so it isn't offered.
           const show = rows.filter((x) => x.id === current || x.h.played || x.h.saved || x.h.any || (x.id && !x.checking && !x.h.sure))
             .sort((a, b) => b.h.played - a.h.played || b.h.last - a.h.last);
-          box.hidden = show.length < 2;
+          box.hidden = show.length < 2 && !profile;   // Guest alone has nothing to tell apart
           box.innerHTML = `<h3>Profiles on this device</h3>` + show.map((x) => `<div class="pf-row" data-id="${x.id}">
-            <div><div class="pf-name">${esc(x.name || "Unnamed profile")}${x.id ? ` <span class="k">code ${x.id.slice(0, 6)}</span>` : ""}</div>
-            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.sure ? "" : " · couldn't check the cloud"}</div></div>
-            ${x.id === current ? `<span class="k">In use</span>` : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.name || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
+            <div><div class="pf-name">${esc(x.shown || "Unnamed profile")}${x.id ? ` <span class="k">code ${x.id.slice(0, 6)}</span>` : ""}</div>
+            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.sure ? "" : " · couldn't check the cloud"}</div>
+            ${x.name && x.shown !== x.name ? `<div class="k">${x.id ? "Signs in as" : "Originally"} “${esc(x.name)}”</div>` : ""}
+            <button class="pf-rename" data-rename="${x.id}" aria-label="Rename ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Rename</button></div>
+            ${x.id === current ? `<span class="k">In use</span>` : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
           box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => {
             const row = rows.find((x) => x.id === b.dataset.use);
             if (!row.id) return switchProfile(null);
             // Profiles used before names were kept. The name is only a label, so any will do.
-            const name = row.name || (prompt("What should this profile be called on this device?", profile ? profile.name : "") || "").trim();
+            const name = row.name || row.shown || (prompt("What should this profile be called on this device?", profile ? profile.name : "") || "").trim();
             if (name) switchProfile({ name, id: row.id });
           }));
+          box.querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => edit(rows.find((x) => x.id === b.dataset.rename))));
+        };
+        const edit = (row) => {
+          editing = null; draw();   // drop any other rename left open
+          editing = row.id;
+          const el = box.querySelector(`.pf-row[data-id="${row.id}"]`);
+          el.innerHTML = `<form class="pf-edit"><input maxlength="60" autocomplete="off" spellcheck="false" aria-label="New name" placeholder="${esc(row.name || "Name")}" />
+            <div class="k" role="status">${row.name && row.id ? `Changes the name on this device only. You still sign in as “${esc(row.name)}”.` : "Changes the name on this device only."}</div>
+            <div class="actions"><button type="button">Cancel</button><button type="submit" class="primary">Save name</button></div></form>`;
+          const form = el.firstElementChild, input = form.querySelector("input");
+          const close = () => {
+            editing = null; draw();
+            const back = box.querySelector(`[data-rename="${row.id}"]`);
+            if (back) back.focus();
+          };
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            if (!renameProfile(row.id, row.name, input.value.trim())) {
+              form.querySelector(".k").textContent = "Couldn't save the name: this device's storage is full.";
+              return;
+            }
+            renderWhoami(); renderProfileMsg(); updateSyncStatus();
+            close();
+          };
+          form.querySelector('[type="button"]').onclick = close;
+          // The dialog's own keys would sign in on Enter and close everything on Escape.
+          form.onkeydown = (e) => { if (e.key === "Escape" || e.key === "Enter") e.stopPropagation(); if (e.key === "Escape") close(); };
+          input.value = row.shown; input.focus(); input.select();
         };
         draw();
         await Promise.all(rows.map(async (x) => { x.h = await profileHolds(x.id); x.checking = false; draw(); }));
@@ -3091,7 +3145,7 @@
       // and this one names who you're playing as.
       const whoamiEl = document.getElementById("whoami");
       function renderWhoami() {
-        whoamiEl.textContent = `Playing as: ${profile ? profile.name : "Guest"}`;
+        whoamiEl.textContent = `Playing as: ${shownName()}`;
         whoamiEl.classList.toggle("signed", !!profile);
       }
       renderWhoami();
@@ -3699,7 +3753,7 @@
           : "not connected. The weekly job has nothing to read and can't hold a subscription. Preview and Send now still work — they use this device's games."}</li>`);
 
         if (j.store) {
-          const who = esc(profile ? profile.name : "Guest");
+          const who = esc(shownName());
           rows.push(`<li>${mark(j.subscribed && !j.suggestion)} <b>Weekly email</b> — ${j.suggestion
             ? `on hold for ${who}: ${esc(j.email)} looks mistyped, so nothing is being sent. Did you mean ${esc(j.suggestion)}? Correct it below and update the address.`
             : j.subscribed
@@ -3782,7 +3836,7 @@
         const r = await fetch(`/api/digest${profileParam().replace(/^&/, "?")}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           // The name goes along so the mail can say whose games it's about.
-          body: JSON.stringify({ name: profile ? profile.name : "", ...body }),
+          body: JSON.stringify({ name: profile ? shownName() : "", ...body }),
         });
         let j = {};
         try { j = await r.json(); } catch {}
@@ -3864,7 +3918,7 @@
         if (!box) return;
         box.textContent = "Checking…";
         const [lib, st, act] = await Promise.all([probeCollection("library"), probeCollection("stats"), probeCollection("active")]);
-        const who = profile && profile.name ? `${esc(profile.name)} · code <b>${esc(profileCode())}</b>` : "Guest (not signed in)";
+        const who = profile && profile.name ? `${esc(shownName())} · code <b>${esc(profileCode())}</b>` : `${esc(shownName())} (not signed in)`;
         const rows = [];
         if (lib.status === 501) {
           rows.push(`<b>No store is connected to this deployment.</b>`);
@@ -4590,7 +4644,7 @@
           }
           // The profile code goes on screen because two devices signed in under the same *name* but a
           // different passphrase are separate profiles with separate history — and nothing used to say so.
-          const who = profile && profile.name ? `as ${profile.name} · code ${profileCode()}` : "as Guest";
+          const who = profile && profile.name ? `as ${shownName()} · code ${profileCode()}` : `as ${shownName()}`;
           el.textContent = `☁ Synced across your devices (${who})${syncAgo()}`;
           el.classList.add("on"); el.classList.remove("off");
         } else {
