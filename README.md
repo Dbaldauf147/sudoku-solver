@@ -483,6 +483,14 @@ them, or a second profile under the name you're already using, is asked about
 rather than opened. The profile dialog also lists **the profiles this device has
 used**, each with its code, games played and last game, and switches between them
 without the passphrase. That means anyone using the device can switch too.
+
+**Link another device**, in the same dialog, makes a private link that opens this
+exact profile elsewhere with nothing to type. Opening it shows what the profile
+holds and asks before switching. An installed app can't be opened by a link, so
+the dialog also takes one pasted in. The link carries the profile's id after the
+`#`, which is never sent to a server; it doesn't expire, and anyone who has it
+can read and change that profile's games.
+
 - **`api/parse-sudoku-image.js`** — a Vercel serverless function that forwards
   the screenshot to Claude Vision and returns the parsed grid as a `9×9` array
   of numbers (`0` = empty).
