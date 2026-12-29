@@ -652,6 +652,11 @@
       #profileList .pf-name { font-weight: 600; overflow-wrap: anywhere; }
       #profileList .k { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
       #profileList button { flex: none; }
+      #profileLink { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; }
+      #profileLink .actions { justify-content: flex-start; margin: 10px 0 0; }
+      #profileLink p { margin: 10px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
+      #profileLink .paste { display: flex; gap: 8px; margin-top: 14px; }
+      #profileLink .paste input { flex: 1; min-width: 0; }
       .backup-actions { flex-direction: column; align-items: stretch; }
       .backup-actions > * { width: 100%; text-align: center; }
       .backup-restore { display: block; }
@@ -965,6 +970,15 @@
             <button id="profileSave" class="primary">Sign in</button>
           </div>
           <div id="profileList" hidden></div>
+          <div id="profileLink">
+            <button id="linkMake">Link another device</button>
+            <div id="linkOut" hidden>
+              <input id="linkUrl" readonly aria-label="Private link to this profile" />
+              <div class="actions"><button id="linkCopy" class="primary">Copy link</button><button id="linkShare">Share…</button></div>
+              <p>Open this on your other device to use this same profile there, with no passphrase. Keep it to yourself: anyone who has it can see and change your games, and it doesn't expire.</p>
+            </div>
+            <div class="paste"><input id="linkPaste" placeholder="Paste a device link" aria-label="Paste a device link" autocomplete="off" autocapitalize="none" spellcheck="false" /><button id="linkOpen">Open</button></div>
+          </div>
         </div>
       </div>
 
@@ -1302,6 +1316,7 @@
         const prof = document.getElementById("profileModal");
         if (prof && !prof.hidden) {
           if (e.key === "Escape") prof.hidden = true;
+          else if (e.key === "Enter" && e.target.id === "linkPaste") document.getElementById("linkOpen").click();
           // Enter on a focused button already presses that button.
           else if (e.key === "Enter" && !(e.target.closest && e.target.closest("button"))) document.getElementById("profileSave").click();
           return; // let the inputs receive all other keys (incl. digits) instead of the board
@@ -2871,9 +2886,12 @@
         document.getElementById("profilePass").value = "";
         document.getElementById("profileSignout").style.display = profile ? "" : "none";
         document.getElementById("profileMsg").textContent = profile
-          ? `Signed in as “${profile.name}” (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — sign in there with exactly the same name and passphrase to bring them together.`
+          ? `Signed in as “${profile.name}” (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — link it from here, or sign in there with exactly the same name and passphrase.`
           : "Set a profile to keep your history, stats, and saved games separate from other players on this site. Add a passphrase to keep them private across devices.";
         hideProfileConfirm();
+        document.getElementById("linkMake").hidden = !profile;
+        document.getElementById("linkOut").hidden = true;
+        document.getElementById("linkPaste").value = "";
         profileModal.hidden = false;
         renderProfileList();
         setTimeout(() => document.getElementById("profileName").focus(), 0);
@@ -2890,8 +2908,9 @@
         else localStorage.removeItem(PROFILE_KEY);
         location.reload(); // reload so every store re-reads under the new profile namespace
       }
-      function confirmProfile(html, goLabel, next) {
-        profileConfirm.innerHTML = `${html}<div class="actions"><button data-act="back" class="primary">Go back</button><button data-act="go">${goLabel}</button></div>`;
+      function confirmProfile(html, goLabel, next, goFirst = false) {
+        const back = `<button data-act="back"${goFirst ? "" : ' class="primary"'}>${goFirst ? "Not now" : "Go back"}</button>`, go = `<button data-act="go"${goFirst ? ' class="primary"' : ""}>${goLabel}</button>`;
+        profileConfirm.innerHTML = `${html}<div class="actions">${goFirst ? go + back : back + go}</div>`;
         profileConfirm.querySelector('[data-act="back"]').onclick = () => { hideProfileConfirm(); document.getElementById("profilePass").focus(); };
         profileConfirm.querySelector('[data-act="go"]').onclick = () => switchProfile(next);
         profileConfirm.hidden = false;
@@ -2932,6 +2951,63 @@
           confirmProfile(`<b>This is a different ${who}.</b> It has ${describeGames(found)} (${code}). The one you're using now has ${describeGames(localHoldings(profile.id))} (code ${profileCode()}).`, "Switch to it", next);
         } else switchProfile(next);
       }
+      // ---- device links ----
+      // A link carries the profile's id, so the other device lands on exactly this profile with
+      // nothing to type. It goes after the #, which browsers never send to a server, so it stays out
+      // of request logs. The id is what the passphrase protects: whoever has the link has the games.
+      function deviceLink() {
+        return `${location.origin}${location.pathname}#${new URLSearchParams({ profile: profile.id, name: profile.name })}`;
+      }
+      function parseDeviceLink(text) {
+        const at = String(text).indexOf("#");
+        if (at < 0) return null;
+        const q = new URLSearchParams(String(text).slice(at + 1).trim());
+        const id = q.get("profile") || "", name = (q.get("name") || "").trim().slice(0, 60);
+        return /^[0-9a-f]{16}$/.test(id) && name ? { id, name } : null;
+      }
+      // Always asks. A link can come from anywhere, and playing on in someone else's profile would put
+      // your games in theirs.
+      async function offerDeviceLink(next) {
+        hideProfileConfirm();
+        const check = profileCheck;
+        const say = (html) => { profileConfirm.innerHTML = html; profileConfirm.hidden = false; profileConfirm.scrollIntoView({ block: "nearest" }); };
+        if (!next.id) return say("That isn't a device link. Copy it again from the other device, under <b>Link another device</b>.");
+        const who = `“${esc(next.name)}”`, code = `code ${next.id.slice(0, 6)}`;
+        if (profile && profile.id === next.id) return say(`This device is already using ${who} (${code}).`);
+        say("Checking the link…");
+        const found = await profileHolds(next.id);
+        if (check !== profileCheck) return;
+        const now = localHoldings(profile ? profile.id : "");
+        const holds = found.any ? `It has ${describeGames(found)}.` : found.sure
+          ? "It has no games in the cloud yet. If the other device shows some, check that it's syncing first."
+          : "The cloud didn't answer, so its games can't be shown yet.";
+        const mine = now.played ? ` What's here now, ${describeGames(now)} as ${profile ? `“${esc(profile.name)}”` : "Guest"}, stays on this device and isn't combined with it.` : "";
+        confirmProfile(`<b>Use ${who} on this device?</b> ${holds} (${code})${mine}`, "Use this profile", next, true);
+      }
+      function openLinkFromAddress() {
+        if (!/^#(.*&)?profile=/.test(location.hash)) return;
+        const next = parseDeviceLink(location.hash);
+        history.replaceState(null, "", location.pathname + location.search);   // don't leave it in the address bar or history
+        openProfile();
+        offerDeviceLink(next || {});
+      }
+      window.addEventListener("hashchange", openLinkFromAddress);
+      document.getElementById("linkMake").onclick = () => {
+        const url = document.getElementById("linkUrl");
+        url.value = deviceLink();
+        document.getElementById("linkMake").hidden = true;
+        document.getElementById("linkOut").hidden = false;
+        document.getElementById("linkShare").hidden = !navigator.share;
+        document.getElementById("linkCopy").textContent = "Copy link";
+        document.getElementById("linkOut").scrollIntoView({ block: "nearest" });
+      };
+      document.getElementById("linkCopy").onclick = async (e) => {
+        const btn = e.currentTarget, url = document.getElementById("linkUrl");
+        try { await navigator.clipboard.writeText(url.value); btn.textContent = "Copied"; }
+        catch { url.focus(); url.select(); btn.textContent = "Press copy now"; }   // no clipboard access: leave it selected
+      };
+      document.getElementById("linkShare").onclick = () => { navigator.share({ title: "Sudoku Coach device link", url: document.getElementById("linkUrl").value }).catch(() => {}); };
+      document.getElementById("linkOpen").onclick = () => offerDeviceLink(parseDeviceLink(document.getElementById("linkPaste").value) || {});
       // ---- what a profile holds, here and in the cloud ----
       const idSuffix = (id) => (id ? ":" + id : "");
       function localHoldings(id) {
@@ -8287,6 +8363,7 @@
       syncNytArchive().then((filed) => { if (filed) renderNytUI(); });
       drainNytCapture().then((filed) => { if (filed) renderNytUI(); });
       registerNytCapture();
+      openLinkFromAddress();
     </script>
   </body>
 </html>
