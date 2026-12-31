@@ -204,9 +204,10 @@ answer.
     **Finished**, **Moves**, **Times**, **Techniques** and **Deep dive** — so
     one section is on screen at a time instead of a single page you scroll
     past; the sub-tab you were last reading is remembered along with the tab
-    itself. A **Your averages** panel heads the trends section — average solve,
-    the last five, your best and your typical time per move for each
-    difficulty, with how the recent five compare — and under it are three
+    itself. A **Your averages** panel heads the trends section — for each
+    difficulty, your average solve, the trend since your early games, your best,
+    and your average time per move for each technique, easiest to hardest, just
+    as the weekly email shows them — and under it are three
     full-size charts you switch between (the one you pick is remembered):
     - **Over time** — one chart per difficulty: a time axis, a point per solved
       game oldest to newest, a trailing average through them, and your overall
@@ -542,14 +543,13 @@ is reported, and one technique slipping across several difficulties is rolled up
 into a single row rather than three.
 
 The email opens with **your overall solve times**, Easy, Medium and Hard side by
-side: the average, how your recent games compare, and the app's own solve-time
-chart. Each has a list below it of the **techniques** you've used at that
+side: the average, the trend since your early games, and the app's own solve-time
+chart. **Your averages** in the app's Stats shows the same figures the same way. Each has a list below it of the **techniques** you've used at that
 difficulty, easiest to hardest (the order puzzles are graded by), with your
 average time per move and how many moves that covers. These are plain averages,
 so long pauses count; the findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
 per game, a line through them, and the before and now levels being compared,
-with the recent games shaded. A solve-time finding isn't drawn twice; it's the
-chart at the top. On a phone the charts stack. The plain-text version still
+with the recent games shaded. On a phone the charts stack. The plain-text version still
 spells everything out.
 
 The charts are drawn on the server as PNGs (`lib/digest-chart.js`) and embedded

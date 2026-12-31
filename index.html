@@ -444,12 +444,18 @@
       .pace-chart { width: 100%; height: auto; display: block; margin: 2px 0 4px; }
       /* Averages panel above the trend charts. */
       .avg-card .avg-head { margin-bottom: 8px; }
-      .avg-row { padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
-      .avg-row:first-of-type { border-top: none; padding-top: 0; }
-      .avg-row .avg-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-      .avg-row .avg-d { font-weight: 700; }
-      .avg-row .avg-note { font-size: 0.82rem; text-align: right; }
-      .avg-row .avg-figs { margin-top: 2px; line-height: 1.55; }
+      /* The same three cards that open the weekly email. */
+      .avg-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+      .avg-col { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; min-width: 0; font-size: 0.82rem; line-height: 1.4; }
+      .avg-col .avg-d { font-weight: 700; font-size: 0.92rem; }
+      .avg-col .avg-big { font-size: 1.55rem; font-weight: 800; line-height: 1.25; }
+      .avg-col .avg-big .k { font-size: 0.88rem; font-weight: 400; }
+      .avg-col .avg-figs { margin-top: 5px; }
+      .avg-col table { width: 100%; border-collapse: collapse; margin-top: 5px; }
+      .avg-col td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+      .avg-col td:last-child { text-align: right; font-weight: 700; white-space: nowrap; padding-left: 8px; }
+      .avg-col .techs { margin-top: 10px; }
+      @media (max-width: 560px) { .avg-cols { grid-template-columns: 1fr; } }
       /* With-notes vs without, per difficulty. */
       .notes-card .notes-head { margin-bottom: 7px; }
       .notes-side { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; padding: 5px 0;
@@ -6653,22 +6659,39 @@
       // ---- average times, at a glance, above the trend charts ----
       // The trends show movement; this shows the level the movement is around, which is the number
       // you actually quote to yourself.
+      // Laid out like the top of the weekly email, and worked out the same way (lib/digest.js), so the
+      // two always read alike. The build checks that this list matches the one there.
+      const TECH_ORDER = ["Full house", "Naked single", "Hidden single (box)", "Hidden single", "Hidden single (row/column)",
+        "Pointing pair", "Pointing triple", "Locked candidate",
+        "Naked pair (same box)", "Naked pair", "Hidden pair", "Naked pair (across boxes)",
+        "Naked triple", "Hidden triple", "Naked quad", "Hidden quad",
+        "X-wing", "Skyscraper", "Two-string kite", "XY-wing",
+        "XYZ-wing", "W-wing", "Swordfish", "Jellyfish", "Simple colouring", "Remote pairs", "XY-chain"];
+      const TECH_UNRANKED = new Set(["Forced", "Advanced", "Other", "Mistake"]);
+      function techAverages(moves) {
+        const by = {}, rank = (t) => { const i = TECH_ORDER.indexOf(t); return i < 0 ? TECH_ORDER.length : i; };
+        for (const m of moves) if (m.tech && !TECH_UNRANKED.has(m.tech)) (by[m.tech] ||= []).push(m.dt);
+        return Object.entries(by).map(([tech, dts]) => ({ tech, avg: mean(dts), n: dts.length }))
+          .sort((a, b) => rank(a.tech) - rank(b.tech) || a.tech.localeCompare(b.tech));
+      }
       function avgTimesHTML(games, diffs) {
         const rows = diffs.map((d) => {
           const solved = games.filter((g) => g.solved && g.difficulty === d).sort((a, b) => a.startedAt - b.startedAt);
           if (!solved.length) return null;
           const times = solved.map((g) => g.totalMs);
           const moves = games.filter((g) => g.difficulty === d).flatMap((g) => g.moves || []).filter((m) => typeof m.dt === "number");
-          return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)) };
+          return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)), techs: techAverages(moves) };
         }).filter(Boolean);
         if (!rows.length) return "";
         return `<div class="card avg-card"><div class="avg-head"><b>Your averages</b> <span class="k">across every solved game</span></div>
-          ${rows.map((r) => {
-            return `<div class="avg-row">
-              <div class="avg-top"><span class="avg-d" style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">${esc(r.d)}</span><span class="avg-note">${r.trend}</span></div>
-              <div class="avg-figs"><b>${fmtTime(r.avg)}</b> <span class="k">avg over ${r.n} solve${r.n === 1 ? "" : "s"}</span> · <b>${fmtTime(r.best)}</b> <span class="k">best</span> · <b>${fmtDt(r.perMove)}</b> <span class="k">per move</span></div>
-            </div>`;
-          }).join("")}
+          <div class="avg-cols">${rows.map((r) => `<div class="avg-col">
+            <div class="avg-d"><span style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">●</span> ${esc(r.d)}</div>
+            <div class="avg-big">${fmtTime(r.avg)} <span class="k">avg</span></div>
+            <div>${r.trend}</div>
+            <div class="avg-figs k">${r.n} solve${r.n === 1 ? "" : "s"} · ${fmtTime(r.best)} best · ${fmtDt(r.perMove)} per move</div>
+            ${r.techs.length ? `<div class="k techs">Average per move, easiest technique to hardest</div>
+            <table>${r.techs.map((t) => `<tr><td>${esc(t.tech)} <span class="k">×${t.n}</span></td><td>${fmtDt(t.avg)}</td></tr>`).join("")}</table>` : ""}
+          </div>`).join("")}</div>
         </div>`;
       }
 

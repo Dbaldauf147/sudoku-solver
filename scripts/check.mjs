@@ -133,6 +133,13 @@ if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
   }
 }
 
+// ---- the technique order is written out in the app and in the email, and has to be the same ----
+{
+  const order = (text) => { const m = text.match(/const TECH_ORDER = \[([\s\S]*?)\];/); return m && m[1].replace(/\s+/g, " "); };
+  const app = order(html), mail = order(read("lib/digest.js"));
+  if (!app || app !== mail) fail("index.html / lib/digest.js", "TECH_ORDER differs between the two, so the app and the email would list techniques in different orders.");
+}
+
 // ---- report ----
 if (problems.length) {
   console.error(`\ncheck: ${problems.length} problem${problems.length === 1 ? "" : "s"} — not shipping this.\n`);
