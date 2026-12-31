@@ -8,6 +8,10 @@
 //   GET  /api/games?collection=library|stats|abandoned|active|deleted|meta           -> { games: [...] }
 //   PUT  /api/games?collection=library|stats|abandoned|active|deleted|meta  { games } -> { ok: true, count }
 //
+//   POST /api/games?action=move  { from, to }   -> { ok: true }   (a profile's new passphrase)
+//
+// Once moved, a profile's old id answers 410 to everything.
+//
 // The `active` collection holds the single in-progress game (a 0-or-1-element
 // array) so it can be resumed on any device; the rest are ordinary lists.
 //
@@ -45,11 +49,60 @@ const COLLECTIONS = {
 // reports 501 and the front end falls back to per-device localStorage.
 const redis = REST_URL && REST_TOKEN ? new Redis({ url: REST_URL, token: REST_TOKEN }) : null;
 
+// Left behind when a profile moves to a new passphrase (and so a new id). It closes the old id for
+// good: a device still signed in there would otherwise merge its copy straight back. `to` never
+// leaves the server, because whoever holds a profile's id can read it.
+const movedKey = (id) => `sudoku-coach:moved:${id}`;
+const DIGEST_SUBS_KEY = "sudoku-coach:digest-subs";   // owned by api/digest.js
+const isProfileId = (v) => typeof v === "string" && /^[0-9a-f]{16}$/.test(v);
+
+async function moveProfile(from, to) {
+  const kinds = Object.keys(COLLECTIONS).filter((c) => c !== "share");
+  const key = (c, id) => `${COLLECTIONS[c]}:${id}`;
+  const [fromMoved, toMoved] = await redis.mget(movedKey(from), movedKey(to));
+  // Asking again for a move that already happened is a client that never heard the first answer.
+  if (fromMoved && fromMoved.to !== to) return { status: 410, body: { error: "This profile has already moved", moved: true } };
+  if (!fromMoved) {
+    if (toMoved) return { status: 409, body: { error: "That profile is taken" } };
+    const held = await redis.mget(...["library", "stats", "abandoned", "active"].map((c) => key(c, to)));
+    if (held.some((v) => Array.isArray(v) && v.some((x) => x && !x.cleared))) return { status: 409, body: { error: "That profile is taken" } };
+    const there = await Promise.all(kinds.map((c) => redis.exists(key(c, from))));
+    // One transaction, so there's no moment when the games are under neither id or the old one is
+    // still open to a write.
+    const tx = redis.multi();
+    tx.set(movedKey(from), { to, at: Date.now() });
+    kinds.forEach((c, i) => { if (there[i]) tx.rename(key(c, from), key(c, to)); });
+    await tx.exec();
+  }
+  // The weekly email follows the games. Failing at this mustn't report the move itself as failed.
+  try {
+    const subs = await redis.get(DIGEST_SUBS_KEY);
+    if (Array.isArray(subs) && subs.some((s) => s.profile === from)) {
+      await redis.set(DIGEST_SUBS_KEY, subs.filter((s) => s.profile !== to).map((s) => (s.profile === from ? { ...s, profile: to } : s)));
+    }
+  } catch (err) {
+    console.error("digest subscription didn't follow the profile", err);
+  }
+  return { status: 200, body: { ok: true } };
+}
+
 export default async function handler(req, res) {
   if (!redis) {
     return res
       .status(501)
       .json({ error: "Cloud sync not configured", configured: false });
+  }
+
+  if (req.query.action === "move") {
+    if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "Method not allowed" }); }
+    const { from, to } = req.body || {};
+    if (!isProfileId(from) || !isProfileId(to) || from === to) return res.status(400).json({ error: "Two different profile ids are needed" });
+    try {
+      const out = await moveProfile(from, to);
+      return res.status(out.status).json(out.body);
+    } catch (err) {
+      return res.status(502).json({ error: err?.message || "Storage error" });
+    }
   }
 
   // An unknown name used to fall through to the library key, so a single typo in a collection name
@@ -64,10 +117,15 @@ export default async function handler(req, res) {
   const profile = String(req.query.profile || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
   const KEY = profile ? `${base}:${profile}` : base;
 
+  // Share codes travel in the same parameter but aren't profiles, so they never move.
+  const mayMove = isProfileId(profile) && requested !== "share";
+  const gone = () => res.status(410).json({ error: "This profile has a new passphrase", moved: true });
+
   try {
     if (req.method === "GET") {
       // The SDK auto-deserializes JSON values, so this is already an array.
-      const games = await redis.get(KEY);
+      const [games, moved] = mayMove ? await redis.mget(KEY, movedKey(profile)) : [await redis.get(KEY)];
+      if (moved) return gone();
       return res.status(200).json({ games: Array.isArray(games) ? games : [] });
     }
 
@@ -76,6 +134,7 @@ export default async function handler(req, res) {
       if (!Array.isArray(games)) {
         return res.status(400).json({ error: "`games` must be an array" });
       }
+      if (mayMove && (await redis.exists(movedKey(profile)))) return gone();
       await redis.set(KEY, games); // SDK serializes the array to JSON.
       return res.status(200).json({ ok: true, count: games.length });
     }

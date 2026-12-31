@@ -656,6 +656,16 @@
       #profileList .pf-edit { flex: 1; min-width: 0; }
       #profileList .pf-edit input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
       #profileList .pf-edit .actions { justify-content: flex-start; margin-top: 10px; }
+      #profileList .pf-merge { margin-left: 14px; }
+      #profileMerge, #passMove { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; line-height: 1.45; }
+      #profileMerge h3 { margin: 0 0 8px; font-size: 0.95rem; }
+      #profileMerge p, #passMove p { margin: 0 0 12px; color: var(--muted); font-size: 0.85rem; }
+      #profileMerge .actions, #passMove .actions { justify-content: flex-start; margin-top: 12px; }
+      #profileMerge .pick { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; margin-bottom: 12px; }
+      .profile-modal #profileMerge label { flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; padding: 7px 0; color: var(--text); }
+      #profileMerge input { width: auto; flex: none; margin: 3px 0 0; }
+      #profileMerge .k { color: var(--muted); font-size: 0.82rem; }
+      #passMove .err { color: var(--bad); }
       #profileLink { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; }
       #profileLink .actions { justify-content: flex-start; margin: 10px 0 0; }
       #profileLink p { margin: 10px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
@@ -974,12 +984,14 @@
             <button id="profileSave" class="primary">Sign in</button>
           </div>
           <div id="profileList" hidden></div>
+          <div id="profileMerge" hidden></div>
+          <div id="passMove" hidden></div>
           <div id="profileLink">
             <button id="linkMake">Link another device</button>
             <div id="linkOut" hidden>
               <input id="linkUrl" readonly aria-label="Private link to this profile" />
               <div class="actions"><button id="linkCopy" class="primary">Copy link</button><button id="linkShare">Share…</button></div>
-              <p>Open this on your other device to use this same profile there, with no passphrase. Keep it to yourself: anyone who has it can see and change your games, and it doesn't expire.</p>
+              <p>Open this on your other device to use this same profile there, with no passphrase. Keep it to yourself: anyone who has it can see and change your games. It works until you change the passphrase.</p>
             </div>
             <div class="paste"><input id="linkPaste" placeholder="Paste a device link" aria-label="Paste a device link" autocomplete="off" autocapitalize="none" spellcheck="false" /><button id="linkOpen">Open</button></div>
           </div>
@@ -1334,6 +1346,7 @@
         if (prof && !prof.hidden) {
           if (e.key === "Escape") prof.hidden = true;
           else if (e.key === "Enter" && e.target.id === "linkPaste") document.getElementById("linkOpen").click();
+          else if (e.key === "Enter" && e.target.closest && e.target.closest("#passMove, #profileMerge")) return;   // those have their own buttons
           // Enter on a focused button already presses that button.
           else if (e.key === "Enter" && !(e.target.closest && e.target.closest("button"))) document.getElementById("profileSave").click();
           return; // let the inputs receive all other keys (incl. digits) instead of the board
@@ -2904,16 +2917,20 @@
         document.getElementById("profileSignout").style.display = profile ? "" : "none";
         renderProfileMsg();
         hideProfileConfirm();
-        document.getElementById("linkMake").hidden = !profile;
+        document.getElementById("linkMake").hidden = !profile || cloudMoved;
         document.getElementById("linkOut").hidden = true;
         document.getElementById("linkPaste").value = "";
         profileModal.hidden = false;
+        closeMerge();
+        renderPassMove();
         renderProfileList();
         setTimeout(() => document.getElementById("profileName").focus(), 0);
       }
       function renderProfileMsg() {
         const shown = profile && shownName() !== profile.name ? `, shown here as “${shownName()}”` : "";
-        document.getElementById("profileMsg").textContent = profile
+        document.getElementById("profileMsg").textContent = profile && cloudMoved
+          ? `“${profile.name}” (profile code ${profileCode()}) was given a new passphrase on another device, so this one has stopped syncing. Sign in below with the new passphrase. Any games that only this device has stay here, and can be merged in afterwards.`
+          : profile
           ? `Signed in as “${profile.name}”${shown} (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — link it from here, or sign in there with exactly the same name and passphrase.`
           : "Set a profile to keep your history, stats, and saved games separate from other players on this site. Add a passphrase to keep them private across devices.";
       }
@@ -2937,6 +2954,8 @@
         profileConfirm.hidden = false;
         profileConfirm.scrollIntoView({ block: "nearest" });
       }
+      function sayProfile(html) { profileConfirm.innerHTML = html; profileConfirm.hidden = false; profileConfirm.scrollIntoView({ block: "nearest" }); }
+      function movedNote(who, code) { return `<b>${who} (${code}) has a new passphrase.</b> Its games moved with it. Sign in with the new passphrase, or use a new device link.`; }
       // Any name and passphrase make a valid id, so a typo used to open a new, empty profile without a
       // word, and the history looked lost. Nothing is entered now until it's known what's there: a
       // profile with no games, or a second one under the name you're already using, is asked about.
@@ -2948,7 +2967,7 @@
         const check = profileCheck;
         profileSaveBtn.disabled = true; profileSaveBtn.textContent = "Checking…";
         let id = await deriveProfileId(name, pass);
-        if (profile && profile.id === id) { if (check === profileCheck) profileModal.hidden = true; return; }
+        if (profile && profile.id === id && !cloudMoved) { if (check === profileCheck) profileModal.hidden = true; return; }
         let found = await profileHolds(id);
         // Passphrases used to be hashed exactly as typed. If this one has surrounding whitespace the
         // old id differs from the new one, so adopt the old id when it's the one holding the data —
@@ -2962,13 +2981,14 @@
         if (check !== profileCheck) return;
         profileSaveBtn.disabled = false; profileSaveBtn.textContent = "Sign in";
         const next = { name, id }, who = `“${esc(name)}”`, code = `code ${id.slice(0, 6)}`;
+        if (found.moved) return sayProfile(movedNote(who, code));
         const typed = pass.trim() ? "that passphrase" : "no passphrase";
         const sameName = profile && profile.name.trim().toLowerCase() === name.toLowerCase();
         if (!found.any && !found.sure) {
           confirmProfile(`<b>Couldn't check this profile.</b> The cloud didn't answer, so there's no telling whether ${who} with ${typed} (${code}) has any games.`, "Sign in anyway", next);
         } else if (!found.any) {
           confirmProfile(`<b>No games found for ${who} with ${typed}.</b> If you've played under this name before, the passphrase is different from the one you used then. Check it and try again.`, "Start a new profile", next);
-        } else if (sameName) {
+        } else if (sameName && !cloudMoved) {   // after a passphrase change, this is the one you're meant to land on
           confirmProfile(`<b>This is a different ${who}.</b> It has ${describeGames(found)} (${code}). The one you're using now has ${describeGames(localHoldings(profile.id))} (code ${profileCode()}).`, "Switch to it", next);
         } else switchProfile(next);
       }
@@ -2991,13 +3011,14 @@
       async function offerDeviceLink(next) {
         hideProfileConfirm();
         const check = profileCheck;
-        const say = (html) => { profileConfirm.innerHTML = html; profileConfirm.hidden = false; profileConfirm.scrollIntoView({ block: "nearest" }); };
+        const say = sayProfile;
         if (!next.id) return say("That isn't a device link. Copy it again from the other device, under <b>Link another device</b>.");
         const who = `“${esc(next.name)}”`, code = `code ${next.id.slice(0, 6)}`;
         if (profile && profile.id === next.id) return say(`This device is already using ${who} (${code}).`);
         say("Checking the link…");
         const found = await profileHolds(next.id);
         if (check !== profileCheck) return;
+        if (found.moved) return say(movedNote(who, code));
         const now = localHoldings(profile ? profile.id : "");
         const holds = found.any ? `It has ${describeGames(found)}.` : found.sure
           ? "It has no games in the cloud yet. If the other device shows some, check that it's syncing first."
@@ -3043,11 +3064,13 @@
         const get = async (c) => {
           const r = await fetch(`/api/games?collection=${c}${id ? `&profile=${encodeURIComponent(id)}` : ""}`, { cache: "no-store" });
           if (r.status === 501) return [];   // no store connected: this device's copy is all there is
+          if (r.status === 410) { moved = true; return []; }
           if (!r.ok) throw new Error("HTTP " + r.status);
           return (await r.json()).games || [];
         };
+        let moved = false;
         const [stats, saved, active] = await Promise.all([get("stats"), get("library"), get("active")]);
-        return { ...holdings(stats, saved), active: !!(active[0] && !active[0].cleared) };
+        return { ...holdings(stats, saved), moved, active: !!(active[0] && !active[0].cleared) };
       }
       // Both copies together. `sure` is false when the cloud couldn't be asked, which is not the same
       // as it having nothing.
@@ -3058,6 +3081,7 @@
         const h = {
           played: Math.max(here.played, cloud ? cloud.played : 0), saved: Math.max(here.saved, cloud ? cloud.saved : 0),
           last: Math.max(here.last, cloud ? cloud.last : 0), sure: !!cloud,
+          moved: !!(cloud && cloud.moved),   // given a new passphrase: nothing can be read or saved under this id now
         };
         h.any = !!(h.played || h.saved || (cloud && cloud.active));
         return h;
@@ -3092,15 +3116,16 @@
           const labels = profileLabels();
           for (const x of rows) x.shown = labels[x.id] || x.name;
           // An empty one is only a wrong passphrase someone once typed, so it isn't offered.
-          const show = rows.filter((x) => x.id === current || x.h.played || x.h.saved || x.h.any || (x.id && !x.checking && !x.h.sure))
+          // Nor is what's left behind by a passphrase change, once this profile has all of it.
+          const show = rows.filter((x) => x.id === current || (x.h.moved ? leftBehind(x.id) : false) || !x.h.moved && (x.h.played || x.h.saved || x.h.any || (x.id && !x.checking && !x.h.sure)))
             .sort((a, b) => b.h.played - a.h.played || b.h.last - a.h.last);
           box.hidden = show.length < 2 && !profile;   // Guest alone has nothing to tell apart
           box.innerHTML = `<h3>Profiles on this device</h3>` + show.map((x) => `<div class="pf-row" data-id="${x.id}">
             <div><div class="pf-name">${esc(x.shown || "Unnamed profile")}${x.id ? ` <span class="k">code ${x.id.slice(0, 6)}</span>` : ""}</div>
-            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.sure ? "" : " · couldn't check the cloud"}</div>
+            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.moved ? " · on this device only, from before the passphrase changed" : x.h.sure ? "" : " · couldn't check the cloud"}</div>
             ${x.name && x.shown !== x.name ? `<div class="k">${x.id ? "Signs in as" : "Originally"} “${esc(x.name)}”</div>` : ""}
-            <button class="pf-rename" data-rename="${x.id}" aria-label="Rename ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Rename</button></div>
-            ${x.id === current ? `<span class="k">In use</span>` : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
+            <button class="pf-rename" data-rename="${x.id}" aria-label="Rename ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Rename</button>${x.id !== current && profile && !cloudMoved && x.h.played ? `<button class="pf-rename pf-merge" data-merge="${x.id}" aria-label="Merge games from ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Merge games in</button>` : ""}</div>
+            ${x.id === current ? `<span class="k">In use</span>` : x.h.moved ? "" : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
           box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => {
             const row = rows.find((x) => x.id === b.dataset.use);
             if (!row.id) return switchProfile(null);
@@ -3108,6 +3133,7 @@
             const name = row.name || row.shown || (prompt("What should this profile be called on this device?", profile ? profile.name : "") || "").trim();
             if (name) switchProfile({ name, id: row.id });
           }));
+          box.querySelectorAll("[data-merge]").forEach((b) => (b.onclick = () => { const row = rows.find((x) => x.id === b.dataset.merge); openMerge(row.id, row.shown || "Unnamed profile"); }));
           box.querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => edit(rows.find((x) => x.id === b.dataset.rename))));
         };
         const edit = (row) => {
@@ -3139,6 +3165,190 @@
         };
         draw();
         await Promise.all(rows.map(async (x) => { x.h = await profileHolds(x.id); x.checking = false; draw(); }));
+      }
+      // ---- merging another profile's games into this one ----
+      // Copies, never moves: the other profile keeps everything. That matters most for Guest, whose
+      // cloud copy is shared by every visitor — which is also why the games are listed to be picked
+      // from rather than all brought in.
+      const mergeBox = document.getElementById("profileMerge");
+      let mergeRun = 0;
+      function closeMerge() {
+        mergeRun++; mergeBox.hidden = true; mergeBox.innerHTML = "";
+        document.getElementById("profileList").style.display = "";
+      }
+      function localList(kind, id) {
+        try {
+          const v = JSON.parse(localStorage.getItem(`sudoku-coach:${kind === "library" ? "games" : kind}${idSuffix(id)}`));
+          return Array.isArray(v) ? v.map(unpackGame) : [];
+        } catch { return []; }
+      }
+      // Whether this device holds games under `id` that the profile in use doesn't have.
+      function leftBehind(id) {
+        const have = new Set(lsGet(STATS_KEY).map(COLLECTION_SPEC.stats.key));
+        return localList("stats", id).some((g) => !have.has(COLLECTION_SPEC.stats.key(g)));
+      }
+      // Everything a profile holds, here and in the cloud, less what was deleted from it. Throws if
+      // the cloud can't be asked: half a history looks just like a whole one.
+      async function readProfileGames(id) {
+        const get = async (kind) => {
+          const r = await fetch(`/api/games?collection=${kind}${id ? `&profile=${encodeURIComponent(id)}` : ""}`, { cache: "no-store" });
+          if (r.status === 501 || r.status === 410) return [];
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return ((await r.json()).games || []).map(unpackGame);
+        };
+        const kinds = ["library", "stats", "abandoned"];
+        const [dels, ...cloud] = await Promise.all(["deleted", ...kinds].map(get));
+        const tombs = mergeTombstones(localList("deleted", id), dels);
+        return Object.fromEntries(kinds.map((kind, i) => {
+          const s = COLLECTION_SPEC[kind];
+          return [kind, applyTombstones(mergeCollections(localList(kind, id), cloud[i], s.key, s.sort, s.stamp), kind, s.key, s.stamp, tombs)];
+        }));
+      }
+      function planMerge(src) {
+        const puzzle = (g) => (Array.isArray(g.grid) ? gridKey(g.grid) : "");
+        // The same solve can be on record twice under different start times, so the puzzle and the
+        // moment it was finished settle it as well as the usual key does.
+        const solve = (g) => (puzzle(g) && g.finishedAt ? puzzle(g) + "|" + g.finishedAt : "");
+        const dead = new Map(loadTombs().map((t) => [tombId(t), t.at || 0]));
+        const deletedHere = (kind, g) => { const s = COLLECTION_SPEC[kind]; return dead.get(`${kind}|${s.key(g)}`) >= (s.stamp(g) || 0); };
+        const fresh = (kind, mine) => { const { key } = COLLECTION_SPEC[kind], have = new Set(mine.map(key)); return src[kind].filter((g) => !have.has(key(g))); };
+        const mine = lsGet(STATS_KEY), solves = new Set(mine.map(solve).filter(Boolean)), puzzles = new Set(mine.map(puzzle).filter(Boolean));
+        const games = fresh("stats", mine).filter((g) => !solves.has(solve(g)))
+          .map((g) => ({ g, deleted: deletedHere("stats", g), again: puzzles.has(puzzle(g)) }));
+        const saved = lsGet(STORE_KEY), grids = new Set(saved.map(puzzle));
+        return {
+          games, dupes: src.stats.length - games.length,
+          library: fresh("library", saved).filter((g) => !grids.has(puzzle(g)) && !deletedHere("library", g)),
+          abandoned: fresh("abandoned", lsGet(ABANDON_KEY)).filter((g) => !deletedHere("abandoned", g)),
+        };
+      }
+      const countOf = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+      async function openMerge(id, name) {
+        closeMerge();
+        const run = mergeRun, same = name === shownName();
+        const from = `“${esc(name)}”${same && id ? ` (${id.slice(0, 6)})` : ""}`, into = `“${esc(shownName())}”${same ? ` (${profileCode()})` : ""}`;   // two profiles can share a name
+        document.getElementById("profileList").style.display = "none";
+        mergeBox.hidden = false;
+        const show = (html) => {
+          mergeBox.innerHTML = `<h3>Merge ${from} into ${into}</h3>${html}`;
+          const x = mergeBox.querySelector('[data-act="close"]'); if (x) x.onclick = () => { closeMerge(); renderProfileList(); };
+          mergeBox.scrollIntoView({ block: "nearest" });
+        };
+        show(`<p role="status">Comparing games…</p>`);
+        let plan;
+        try {
+          await syncStores({ retry: true });   // compare against all of this profile, not just what's here
+          plan = planMerge(await readProfileGames(id));
+        } catch {
+          if (run === mergeRun) show(`<p role="status">The cloud didn't answer, so there's no telling which games are missing. Nothing was changed. Try again in a moment.</p><div class="actions"><button data-act="close">Close</button></div>`);
+          return;
+        }
+        if (run !== mergeRun) return;
+        const extras = [plan.library.length && countOf(plan.library.length, "saved puzzle"), plan.abandoned.length && countOf(plan.abandoned.length, "unfinished game")].filter(Boolean).join(" and ");
+        const dupes = plan.dupes ? ` ${countOf(plan.dupes, "game is", "games are")} already here and won't be added twice.` : "";
+        if (!plan.games.length && !extras) return show(`<p role="status">Nothing to add.${dupes}</p><div class="actions"><button data-act="close">Close</button></div>`);
+        const when = (g) => new Date(g.finishedAt || g.startedAt || 0).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+        const took = (g) => (g.totalMs ? ` · ${fmtTime(g.totalMs)}` : "");
+        show(`<p>${id ? "" : "Guest is shared by everyone who plays on this site without signing in, so some of these may not be yours. Untick any you don't recognise. "}The ticked games are copied into ${into}. ${from} keeps its own copy.${dupes}</p>
+          ${plan.games.length ? `<div class="pick">${plan.games.map((x, i) => `<label><input type="checkbox" data-i="${i}"${x.deleted ? "" : " checked"} /><span>${when(x.g)}<br /><span class="k">${esc(x.g.difficulty || "No difficulty")}${took(x.g)}${x.g.solved ? "" : " · revealed"}${x.deleted ? ` · you deleted this from ${into}` : x.again ? " · you've also played this puzzle here" : ""}</span></span></label>`).join("")}</div>` : ""}
+          ${extras ? `<label><input type="checkbox" data-extras checked /><span>Also copy ${extras}</span></label>` : ""}
+          <div class="actions"><button data-act="merge" class="primary"></button><button data-act="close">Cancel</button></div>`);
+        const go = mergeBox.querySelector('[data-act="merge"]'), boxes = [...mergeBox.querySelectorAll("[data-i]")], also = mergeBox.querySelector("[data-extras]");
+        const tally = () => {
+          const n = boxes.filter((b) => b.checked).length;
+          go.textContent = n ? `Merge ${countOf(n, "game")}` : "Merge"; go.disabled = !n && !(also && also.checked);
+        };
+        mergeBox.onchange = tally; tally();
+        go.onclick = () => {
+          const add = (kind, key, items) => { if (!items.length) return; const all = mergeForCloud(kind, lsGet(key), items); lsSet(key, all); cloudSave(kind, all); };
+          // One deleted here and picked anyway is stamped as touched now, so the old delete doesn't
+          // take it away again, on this device or on one that still remembers the delete.
+          const picked = boxes.filter((b) => b.checked).map((b) => plan.games[b.dataset.i]).map((x) => (x.deleted ? { ...x.g, updatedAt: Date.now() } : x.g));
+          add("stats", STATS_KEY, picked);
+          if (also && also.checked) { add("library", STORE_KEY, plan.library); add("abandoned", ABANDON_KEY, plan.abandoned); }
+          renderLibrary(); if (!statsEl.hidden) renderStats();
+          show(`<p role="status">Done. ${picked.length ? `${countOf(picked.length, "game")} added. ` : ""}${into} now has ${countOf(lsGet(STATS_KEY).length, "game")}.${cloudOn || cloudUnconfigured ? "" : " They'll upload when this device is back online."}</p><div class="actions"><button data-act="close" class="primary">Close</button></div>`);
+        };
+      }
+      // ---- giving a profile a new passphrase ----
+      // The id is hashed from the name and passphrase, so a new passphrase means a new id and
+      // everything has to move to it. The server renames the whole set in one step and closes the old
+      // id, which is what stops a device still signed in there from uploading its copy back under a
+      // passphrase that was changed because someone else could guess it.
+      const passBox = document.getElementById("passMove");
+      const MIN_PASS = 6;
+      function renderPassMove(open = false) {
+        passBox.hidden = !profile || cloudMoved;
+        if (passBox.hidden) { passBox.innerHTML = ""; return; }
+        if (!open) {
+          passBox.innerHTML = `<button data-act="open">Change passphrase</button>`;
+          passBox.firstElementChild.onclick = () => renderPassMove(true);
+          return;
+        }
+        passBox.innerHTML = `<p>Everything in this profile moves to the new passphrase. The old one, and any device links made with it, stop working for good. Your other devices will ask you to sign in again.</p>
+          <form><label>Name to sign in with<input data-f="name" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
+          <label>New passphrase<input data-f="pass" type="password" autocomplete="new-password" /></label>
+          <label>New passphrase again<input data-f="again" type="password" autocomplete="new-password" /></label>
+          <p class="err" role="alert" hidden></p>
+          <div class="actions"><button type="submit" class="primary">Change passphrase</button><button type="button">Cancel</button></div></form>`;
+        const form = passBox.querySelector("form"), f = (k) => form.querySelector(`[data-f="${k}"]`), err = form.querySelector(".err"), btn = form.querySelector('[type="submit"]');
+        f("name").value = profile.name;
+        form.querySelector('[type="button"]').onclick = () => renderPassMove();
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          if (btn.disabled) return;
+          const fail = (msg) => { err.textContent = msg; err.hidden = false; btn.disabled = false; btn.textContent = "Change passphrase"; };
+          const name = f("name").value.trim(), pass = f("pass").value;
+          if (!name) return fail("Enter a name.");
+          if (pass.trim().length < MIN_PASS) return fail(`Use at least ${MIN_PASS} characters.`);
+          if (pass.trim() !== f("again").value.trim()) return fail("The two passphrases don't match.");
+          err.hidden = true; btn.disabled = true; btn.textContent = "Moving…";
+          const problem = await movePassphrase(name, pass);
+          if (problem) return fail(problem);
+          renderWhoami(); renderProfileMsg(); updateSyncStatus(); renderProfileList();
+          document.getElementById("profileName").value = profile.name;
+          document.getElementById("linkOut").hidden = true; document.getElementById("linkMake").hidden = false;
+          passBox.innerHTML = `<p role="status"><b>Passphrase changed.</b> On your other devices, sign in as “${esc(profile.name)}” with the new passphrase. The profile code is now ${profileCode()}.</p><div class="actions"><button class="primary">Done</button></div>`;
+          passBox.querySelector("button").onclick = () => location.reload();
+          passBox.scrollIntoView({ block: "nearest" });
+        };
+        form.scrollIntoView({ block: "nearest" }); f("pass").focus();
+      }
+      // Returns what went wrong, or "" once the profile has moved.
+      async function movePassphrase(name, pass) {
+        const from = profile.id, to = await deriveProfileId(name, pass);
+        if (to === from) return "That's already this profile's passphrase.";
+        const taken = "That name and passphrase already belong to another profile. Pick a different passphrase.";
+        const here = localHoldings(to);
+        if (here.played || here.saved) return taken;
+        // Games this device couldn't store and hasn't uploaded exist only in memory.
+        if (unsaved.size && Object.keys(cloudQueue).length) return "This device is still uploading games it has no room to keep. Try again once the sync line says Synced.";
+        try {
+          const r = await fetch("/api/games?action=move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from, to }) });
+          if (r.status === 409) return taken;
+          if (r.status === 410) return "This profile's passphrase was already changed on another device. Sign in with the new one.";
+          if (!r.ok && r.status !== 501) throw new Error("HTTP " + r.status);   // 501: no store, so only this device's copy to move
+        } catch { return "Couldn't reach the cloud to confirm the move. Try again with the same passphrase."; }
+        const labels = profileLabels(), names = profileNames();
+        if (labels[from] && labels[from] !== name) labels[to] = labels[from];
+        delete labels[from]; delete names[from]; names[to] = name;
+        // This device's copy follows. Whatever won't fit is dropped rather than left under the old
+        // id: the cloud has it, and the next sync brings it back.
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) { const m = /^(sudoku-coach:[a-zA-Z-]+):([0-9a-f]{16})$/.exec(localStorage.key(i) || ""); if (m && m[2] === from) keys.push(m[1]); }
+        const save = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+        for (const base of keys) {
+          const old = `${base}:${from}`, v = localStorage.getItem(old);
+          localStorage.removeItem(old);
+          if (!save(`${base}:${to}`, v)) save(old, v);
+        }
+        for (const [k, v] of [...unsaved]) if (k.endsWith(":" + from)) { unsaved.delete(k); unsaved.set(k.slice(0, -from.length) + to, v); }
+        profile = { name, id: to };
+        save(PROFILE_KEY, JSON.stringify(profile)); save(PROFILE_LABELS_KEY, JSON.stringify(labels)); save(PROFILE_NAMES_KEY, JSON.stringify(names));
+        applyProfileKeys();
+        cloudMoved = false;
+        syncStores({ retry: true });
+        return "";
       }
       // "Playing as" chip at the top of the ⚙ menu — shows Guest vs the active profile, opens the
       // profile dialog. It replaces the separate "Profile" item the menu used to carry: same action,
@@ -3941,6 +4151,8 @@
           if (stuck.length) rows.push(`<b style="color:var(--bad)">Uploads are failing.</b> <span class="k">${stuck.map(([c, w]) => `${esc(c)}: ${esc(w.error)} after ${w.tries} tries${w.bytes ? ` (${w.bytes < 1024 ? "<1" : Math.round(w.bytes / 1024)} KB)` : ""}`).join("; ")}. Everything you've done is still safe on this device — it just hasn't reached the store.</span>`);
           else rows.push(`<span class="k">Uploads OK${cloudWrite.stats && cloudWrite.stats.bytes ? ` · history payload ${cloudWrite.stats.bytes < 1024 ? "<1" : Math.round(cloudWrite.stats.bytes / 1024)} KB` : ""}.</span>`);
           rows.push(`<span class="k">Both devices must show the <b>same code</b> above — signing in under the same name with a different passphrase is a different namespace, and Guest is its own. Last sync${syncAgo() || ": not yet this session"}.</span>`);
+        } else if (lib.status === 410) {
+          rows.push(`<b>This profile has a new passphrase.</b> <span class="k">It was changed on another device, so this one has stopped syncing. Sign in again with the new passphrase (⚙ → Playing as).</span>`);
         } else if (lib.status === 0) {
           rows.push(`<b>Couldn't reach the sync API.</b> <span class="k">${esc(lib.err || "network error")} — the device may be offline, or the deployment may not be serving <code>/api/games</code>.</span>`);
         } else {
@@ -3964,7 +4176,7 @@
         if (settingsPanel.hidden) openSettings(); else closeSettings(); closeLeaderboard();
       });
       // The sync line is where you look when devices disagree, so make it the way in to the details.
-      document.getElementById("syncStatus").addEventListener("click", () => { if (settingsPanel.hidden) openSettings(); });
+      document.getElementById("syncStatus").addEventListener("click", () => { if (cloudMoved) openProfile(); else if (settingsPanel.hidden) openSettings(); });
 
       document.getElementById("undo").addEventListener("click", undo);
       document.getElementById("redo").addEventListener("click", redo);
@@ -4521,9 +4733,23 @@
       }
       // `cloudUnconfigured` separates "this deployment has no store connected" (501 — nothing to retry)
       // from "the request failed" (offline, blip — worth retrying, see syncStores).
-      let cloudOn = false, cloudUnconfigured = false;
+      // `cloudMoved`: another device gave this profile a new passphrase, so this id is closed for good.
+      let cloudOn = false, cloudUnconfigured = false, cloudMoved = false;
+      function profileMovedAway() {
+        cloudOn = false;
+        if (cloudMoved) return;
+        cloudMoved = true;
+        for (const c of Object.keys(cloudQueue)) delete cloudQueue[c];
+        updateSyncStatus();
+        if (!profileModal.hidden) { renderProfileMsg(); renderPassMove(); renderProfileList(); document.getElementById("linkMake").hidden = true; }
+        if (!solving) tellMoved();
+      }
+      function tellMoved() { showExplain("This profile has a new passphrase", "It was changed on another device, so this one has stopped syncing. Sign in with the new passphrase to carry on. Games on this device are still here.", "info", { label: "Sign in", onClick: openProfile }); }
       async function cloudLoad(collection) {
+        const id = profile ? profile.id : "";
         const r = await fetch(`/api/games?collection=${collection}${profileParam()}`);
+        if (id !== (profile ? profile.id : "")) throw new Error("profile changed");   // an answer about the id it just moved off
+        if (r.status === 410) { profileMovedAway(); return null; }
         if (r.status === 501) { cloudOn = false; cloudUnconfigured = true; return null; }
         if (!r.ok) throw new Error("sync unavailable");
         cloudOn = true; cloudUnconfigured = false;
@@ -4553,7 +4779,7 @@
       async function flushCloud(collection) {
         if (cloudBusy[collection] || !(collection in cloudQueue)) return;
         cloudBusy[collection] = true;
-        const items = cloudQueue[collection];
+        const items = cloudQueue[collection], id = profile ? profile.id : "";
         const w = (cloudWrite[collection] ||= {});
         let gained = 0;
         try {
@@ -4581,6 +4807,7 @@
           const body = JSON.stringify({ games: payload });
           w.bytes = body.length;
           const r = await fetch(`/api/games?collection=${collection}${profileParam()}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
+          if (r.status === 410 && id === (profile ? profile.id : "")) { profileMovedAway(); return; }
           if (!r.ok) throw new Error("HTTP " + r.status);
           cloudRetry[collection] = 0;
           w.failing = false; w.error = ""; w.lastOkAt = Date.now(); w.count = payload.length;
@@ -4620,6 +4847,7 @@
       }
       function updateSyncStatus() {
         const el = document.getElementById("syncStatus"); if (!el) return;
+        if (cloudMoved) { el.textContent = "⚠ This profile has a new passphrase. Tap to sign in"; el.classList.add("off"); el.classList.remove("on"); return; }
         if (!syncChecked) { el.textContent = "Checking sync…"; el.classList.remove("on", "off"); return; }
         if (cloudOn) {
           // Reads working while writes fail is the case that looks healthy and isn't — say it plainly
@@ -4693,8 +4921,8 @@
       }
       // Drop the items a tombstone covers. A tombstone only wins while it's newer than the item, so
       // re-importing a puzzle you deleted last month sticks instead of vanishing again.
-      function applyTombstones(items, kind, keyFn, stampFn) {
-        const at = new Map(loadTombs().filter((t) => t.kind === kind).map((t) => [t.key, t.at || 0]));
+      function applyTombstones(items, kind, keyFn, stampFn, tombs = loadTombs()) {
+        const at = new Map(tombs.filter((t) => t.kind === kind).map((t) => [t.key, t.at || 0]));
         return at.size ? items.filter((it) => !(at.get(keyFn(it)) >= (stampFn(it) || 0))) : items;
       }
       // One place defining how each synced collection is keyed, stamped and ordered, so every merge —
@@ -4757,7 +4985,7 @@
       let syncMissed = [];
       const SYNC_EVERY_MS = 5 * 60 * 1000, SYNC_MIN_GAP_MS = 20 * 1000;
       async function syncStores({ initial = false, retry = false } = {}) {
-        if (syncing) return;
+        if (syncing || cloudMoved) return;
         // Don't stampede on rapid app-switching — but a scheduled retry is chasing a *failed* sync, so
         // the gap since the last good one mustn't hold it back.
         if (!initial && !retry && Date.now() - lastSyncAt < SYNC_MIN_GAP_MS) return;
@@ -4825,7 +5053,7 @@
         }
         syncMissed = reached ? missed : [];
         if (reached && !missed.length) { lastSyncAt = Date.now(); syncRetry = 0; }
-        else if (!cloudUnconfigured) {
+        else if (!cloudUnconfigured && !cloudMoved) {
           // A launch that couldn't reach the cloud used to leave sync off for the rest of the session —
           // every game played after it stayed on that one device until the next reload. Retry instead.
           // (A 501 means no store is connected at all, so there's nothing to come back to.)
@@ -4878,7 +5106,7 @@
       }
       async function pollActiveGame() {
         try {
-          if (document.hidden || syncing || cloudUnconfigured || !syncChecked) return;
+          if (document.hidden || syncing || cloudUnconfigured || cloudMoved || !syncChecked) return;
           const cloud = await cloudLoad("active");
           if (!cloud) return;
           const remote = cloud[0] || null;

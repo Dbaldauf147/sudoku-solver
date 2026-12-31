@@ -488,8 +488,18 @@ without the passphrase. That means anyone using the device can switch too.
 exact profile elsewhere with nothing to type. Opening it shows what the profile
 holds and asks before switching. An installed app can't be opened by a link, so
 the dialog also takes one pasted in. The link carries the profile's id after the
-`#`, which is never sent to a server; it doesn't expire, and anyone who has it
-can read and change that profile's games.
+`#`, which is never sent to a server; it works until the passphrase changes, and
+anyone who has it can read and change that profile's games.
+
+**Change passphrase** moves everything in the profile to a new one, and its
+weekly email with it. The old id is closed for good: `/api/games` answers it with
+`410`, so a device still signed in there stops syncing and asks for the new
+passphrase instead of uploading its copy back. A profile can't be moved back to
+a passphrase it used before.
+
+**Merge games in**, beside each other profile in the list, copies that profile's
+games into the one you're using. Games already there are left out, you pick from
+the rest, and the other profile keeps its own copy.
 
 - **`api/parse-sudoku-image.js`** — a Vercel serverless function that forwards
   the screenshot to Claude Vision and returns the parsed grid as a `9×9` array
@@ -771,6 +781,10 @@ Two notes on what this is:
 ```
 
 Errors come back as `{ "error": "<message>" }` with a 4xx/5xx status.
+
+`POST /api/games?action=move` with `{ from, to }` (two profile ids) — moves a
+profile to a new passphrase. `409` if `to` already holds games, `410` if `from`
+has already moved somewhere else.
 
 `POST /api/digest` — the "what's slipping" digest.
 
