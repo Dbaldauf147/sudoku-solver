@@ -543,7 +543,10 @@ into a single row rather than three.
 
 The email opens with **your overall solve times**, Easy, Medium and Hard side by
 side: the average, how your recent games compare, and the app's own solve-time
-chart. Under that, each finding is a **trendline** instead of a sentence: a dot
+chart. Each has a list below it of the **techniques** you've used at that
+difficulty, easiest to hardest (the order puzzles are graded by), with your
+average time per move and how many moves that covers. These are plain averages,
+so long pauses count; the findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
 per game, a line through them, and the before and now levels being compared,
 with the recent games shaded. A solve-time finding isn't drawn twice; it's the
 chart at the top. On a phone the charts stack. The plain-text version still
