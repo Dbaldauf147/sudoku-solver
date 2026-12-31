@@ -274,6 +274,11 @@ answer.
     was counting". Walking away from a game on your phone counts on your laptop
     too — these sync like the rest of your history.
 
+    On the **Over time** charts, point at a game to see its date and time, and
+    click or tap it to select it. **Remove** deletes the selected games from the
+    history, so they leave every stat and your other devices too, the same as
+    Delete in the History tab. **Undo** puts them back until you close Stats.
+
     **When you play** is its own section: every solved game plotted against the
     hour you started it, measured as a percentage of that difficulty's own
     average so an Easy game and a Hard one sit on the same axis. A bar across

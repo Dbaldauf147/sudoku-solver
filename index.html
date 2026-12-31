@@ -656,6 +656,19 @@
       #profileList .pf-edit { flex: 1; min-width: 0; }
       #profileList .pf-edit input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
       #profileList .pf-edit .actions { justify-content: flex-start; margin-top: 10px; }
+      /* Solve-time charts: point at a game, pick it, remove it. */
+      .ptwrap { position: relative; }
+      .ptwrap svg { cursor: pointer; }
+      .ptwrap svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+      .ptwrap .pt { fill: transparent; }
+      .ptwrap .pt.near { fill: var(--panel); stroke: var(--text); stroke-width: 1.5; }
+      .ptwrap .pt.on { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
+      .ptwrap .pt.on.near { stroke: var(--text); }
+      .pttip { position: absolute; transform: translate(-50%, -100%); background: var(--text); color: var(--panel); font-size: 0.78rem; line-height: 1.35; padding: 5px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 2; }
+      .ptbar { position: sticky; bottom: 10px; z-index: 3; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 11px 13px; margin-top: 10px; font-size: 0.9rem; line-height: 1.4; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
+      .ptbar .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; max-height: 108px; overflow-y: auto; }
+      .ptbar .chips button { font-size: 0.8rem; padding: 4px 9px; }
+      .ptbar .acts { display: flex; gap: 8px; margin-top: 9px; }
       #profileList .pf-merge { margin-left: 14px; }
       #profileMerge, #passMove { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; line-height: 1.45; }
       #profileMerge h3 { margin: 0 0 8px; font-size: 0.95rem; }
@@ -6303,8 +6316,11 @@
         // on a label would otherwise strike through it.
         const step = n > 40 ? Math.ceil(n / 40) : 1;
         const dots = pts.map((p, i) => (i % step === 0 || i === n - 1)
-          ? `<circle cx="${sx(i).toFixed(1)}" cy="${sy(p.v).toFixed(1)}" r="${n > 30 ? 2 : 3}" fill="${color}"><title>${esc(p.label)}</title></circle>`
+          ? `<circle cx="${sx(i).toFixed(1)}" cy="${sy(p.v).toFixed(1)}" r="${n > 30 ? 2 : 3}" fill="${color}">${opts.pick ? "" : `<title>${esc(p.label)}</title>`}</circle>`
           : "").join("");
+        // With `pick`, every game gets a mark of its own over the top, including the ones whose dot
+        // was thinned out. wirePointPicking finds the nearest and lights it up.
+        const marks = opts.pick ? pts.map((p, i) => `<circle class="pt" data-key="${esc(p.key)}" data-label="${esc(p.label)}" cx="${sx(i).toFixed(1)}" cy="${sy(p.v).toFixed(1)}" r="4"></circle>`).join("") : "";
 
         const ref = (v, stroke, dash, text, anchorTop) => {
           const y = sy(v);
@@ -6320,7 +6336,92 @@
           xaxis += `<text x="${sx(i).toFixed(1)}" y="${(H - padB + 14).toFixed(1)}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="9" fill="var(--muted)">${esc(pts[i].when)}</text>`;
         }
         xaxis += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="9" fill="var(--muted)">${n} ${noun}${n === 1 ? "" : "s"}, oldest → newest</text>`;
-        return `<svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(opts.aria || "Solve time per game")}, oldest to newest. Average ${esc(fmt(avg))}, best ${esc(fmt(best))}.">${grid}${area}${line}${roll}${dots}${avgLine}${bestLine}${xaxis}</svg>`;
+        const use = opts.pick ? 'role="group" tabindex="0"' : 'role="img"', how = opts.pick ? " Arrow keys move between games, Space selects one." : "";
+        const svg = `<svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" ${use} aria-label="${esc(opts.aria || "Solve time per game")}, oldest to newest. Average ${esc(fmt(avg))}, best ${esc(fmt(best))}.${how}">${grid}${area}${line}${roll}${dots}${avgLine}${bestLine}${xaxis}${marks}</svg>`;
+        return opts.pick ? `<div class="ptwrap">${svg}<div class="pttip" role="status" hidden></div></div>` : svg;
+      }
+      // ---- picking games off the solve-time charts ----
+      // Removing one is the same delete the History tab does: it goes from every total and chart, and
+      // from your other devices. So it can be taken back for as long as Stats stays open.
+      const pickedGames = new Set();   // history keys, across all the charts
+      let removedGames = [];
+      const PICK_REACH = 26;           // px: further from every game than this and the pointer isn't on one
+      function wirePointPicking(box) {
+        const bar = document.createElement("div");
+        bar.className = "ptbar"; box.append(bar);
+        const all = [...box.querySelectorAll(".pt")], byKey = new Map(all.map((el) => [el.dataset.key, el]));
+        for (const k of [...pickedGames]) if (!byKey.has(k)) pickedGames.delete(k);   // removed on another device
+        const paint = () => {
+          for (const el of all) el.classList.toggle("on", pickedGames.has(el.dataset.key));
+          const n = pickedGames.size;
+          bar.hidden = !n && !removedGames.length;
+          if (n) {
+            bar.innerHTML = `<div role="status"><b>${countOf(n, "game")} selected</b></div>
+              <div class="chips">${[...pickedGames].map((k) => `<button type="button" data-drop="${esc(k)}" aria-label="Unselect ${esc(byKey.get(k).dataset.label)}">${esc(byKey.get(k).dataset.label)} ✕</button>`).join("")}</div>
+              <div class="k">Removing ${n === 1 ? "it takes it" : "them takes them"} out of your history and every stat, on all your devices.</div>
+              <div class="acts"><button type="button" class="primary" data-act="remove">Remove ${countOf(n, "game")}</button><button type="button" data-act="clear">Clear</button></div>`;
+            bar.querySelectorAll("[data-drop]").forEach((b) => (b.onclick = () => { pickedGames.delete(b.dataset.drop); paint(); }));
+            bar.querySelector('[data-act="clear"]').onclick = () => { pickedGames.clear(); paint(); };
+            bar.querySelector('[data-act="remove"]').onclick = () => { removePickedGames(); repaintStats(); };
+          } else if (removedGames.length) {
+            bar.innerHTML = `<div role="status">${countOf(removedGames.length, "game")} removed from your history.</div>
+              <div class="acts"><button type="button" class="primary" data-act="undo">Undo</button><button type="button" data-act="ok">Dismiss</button></div>`;
+            bar.querySelector('[data-act="undo"]').onclick = () => { restoreRemovedGames(); repaintStats(); };
+            bar.querySelector('[data-act="ok"]').onclick = () => { removedGames = []; paint(); };
+          }
+        };
+        const toggle = (el) => { const k = el.dataset.key; if (pickedGames.has(k)) pickedGames.delete(k); else pickedGames.add(k); paint(); };
+        for (const wrap of box.querySelectorAll(".ptwrap")) {
+          const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".pttip"), pts = [...wrap.querySelectorAll(".pt")];
+          const at = pts.map((el) => ({ el, x: Number(el.getAttribute("cx")), y: Number(el.getAttribute("cy")) }));
+          let near = -1;
+          const point = (i) => {
+            if (near >= 0) pts[near].classList.remove("near");
+            near = i; tip.hidden = i < 0;
+            if (i < 0) return;
+            pts[i].classList.add("near");
+            tip.textContent = pts[i].dataset.label;
+            const m = svg.getScreenCTM(), r = wrap.getBoundingClientRect(), half = tip.offsetWidth / 2;
+            const x = at[i].x * m.a + m.e - r.left, y = at[i].y * m.d + m.f - r.top;
+            tip.style.left = `${Math.max(half, Math.min(r.width - half, x))}px`; tip.style.top = `${y - 9}px`;
+          };
+          const nearest = (e) => {
+            const m = svg.getScreenCTM();
+            let best = -1, d = PICK_REACH;
+            at.forEach((p, i) => { const gap = Math.hypot(p.x * m.a + m.e - e.clientX, p.y * m.d + m.f - e.clientY); if (gap < d) { d = gap; best = i; } });
+            return best;
+          };
+          svg.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") point(nearest(e)); });
+          svg.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") point(-1); });
+          svg.addEventListener("mousedown", (e) => e.preventDefault());   // a click isn't a reason to draw the keyboard's focus ring
+          svg.addEventListener("click", (e) => { const i = nearest(e); point(i); if (i >= 0) toggle(pts[i]); });
+          svg.addEventListener("blur", () => point(-1));
+          svg.addEventListener("keydown", (e) => {
+            const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+            if (go) point(near < 0 ? (go > 0 ? 0 : pts.length - 1) : Math.max(0, Math.min(pts.length - 1, near + go)));
+            else if ((e.key === " " || e.key === "Enter") && near >= 0) toggle(pts[near]);
+            else return;
+            e.preventDefault(); e.stopPropagation();
+          });
+        }
+        paint();
+      }
+      function repaintStats() { const y = window.scrollY; renderStats(); window.scrollTo(0, y); }
+      function removePickedGames() {
+        const { key } = COLLECTION_SPEC.stats, games = lsGet(STATS_KEY);
+        removedGames = games.filter((g) => pickedGames.has(key(g)));
+        pickedGames.clear();
+        if (!removedGames.length) return;
+        for (const g of removedGames) recordTombstone("stats", key(g));   // so the delete reaches your other devices
+        const kept = games.filter((g) => !removedGames.includes(g));
+        lsSet(STATS_KEY, kept); cloudSave("stats", kept);
+      }
+      function restoreRemovedGames() {
+        // Stamped as touched now, so the delete that may already have reached another device loses to it.
+        const back = removedGames.map((g) => ({ ...g, updatedAt: Date.now() + 1 }));
+        removedGames = [];
+        const all = mergeSynced("stats", lsGet(STATS_KEY), back);
+        lsSet(STATS_KEY, all); cloudSave("stats", all);
       }
 
       // ---- avg time per move, by move position (used by the "Avg time per move" chart) ----
@@ -7182,7 +7283,7 @@
       document.getElementById("ttClose").addEventListener("click", () => { document.getElementById("ttModal").hidden = true; });
       document.getElementById("ttModal").addEventListener("click", (e) => { if (e.target.id === "ttModal") e.currentTarget.hidden = true; });
       document.getElementById("exModal").addEventListener("click", (e) => { if (e.target.id === "exModal") e.currentTarget.hidden = true; });
-      function closeStats() { if (!statsEl.hidden) { statsEl.hidden = true; boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause(); } }
+      function closeStats() { pickedGames.clear(); removedGames = []; if (!statsEl.hidden) { statsEl.hidden = true; boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause(); } }
       document.getElementById("statsBtn").addEventListener("click", () => {
         if (statsEl.hidden) { closeLibrary(); closeHistory(); closeTechniques(); closeWalkthrough(); closeSettings(); closeLeaderboard(); closeAudit(); viewOpenedAt = Date.now(); syncStores(); thisPickKey = null; renderStats(); statsEl.hidden = false; boardEl.style.display = "none"; document.querySelector(".pad").style.display = "none"; syncAutoPause(); }
         else closeStats();
@@ -7951,14 +8052,14 @@
           const pts = solved.map((g) => {
             const when = new Date(g.startedAt);
             return {
-              v: g.totalMs,
+              v: g.totalMs, key: COLLECTION_SPEC.stats.key(g),
               when: when.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
               label: `${when.toLocaleDateString()} · ${fmtTime(g.totalMs)}${g.source ? ` · ${g.source}` : ""}`,
             };
           });
           const vals = pts.map((p) => p.v), avg = mean(vals);
           diffTrend += `<div class="card"><b style="color:${DIFF_COLORS[d] || "var(--accent)"}">${d}</b> · ${pts.length} solved · ${trendNote(vals)}
-            ${solveTimeChart(pts, DIFF_COLORS[d] || "var(--accent)")}
+            ${solveTimeChart(pts, DIFF_COLORS[d] || "var(--accent)", { pick: true })}
             <span class="k"><b>${fmtTime(avg)}</b> average · <b>${fmtTime(Math.min(...vals))}</b> best</span></div>`;
         }
         if (!diffTrend) diffTrend = '<div class="card">Solve a few puzzles and your times will chart here, so you can watch them drop.</div>';
@@ -8106,6 +8207,7 @@
         const paintTimeChart = () => {
           const box = document.getElementById("timeChartBox");
           if (box) box.innerHTML = (timeCharts[timeChartMode] || (() => ""))();
+          if (box && timeChartMode === "overtime") wirePointPicking(box);
           statsEl.querySelectorAll(".ctog").forEach((b) => b.classList.toggle("on", b.dataset.mode === timeChartMode));
           // Legend entries on the per-move chart toggle their difficulty in and out of the plot.
           if (box) box.querySelectorAll(".chart-legend button.lg[data-d]").forEach((b) => {
