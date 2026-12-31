@@ -607,6 +607,38 @@
       #syncDiag { line-height: 1.5; }
       #syncDiag code { font-size: 0.85em; }
 
+      /* ---- training ---- */
+      .tr-card { margin-bottom: 10px; line-height: 1.5; }
+      .tr-card summary { cursor: pointer; }
+      .tr-card h4 { margin: 14px 0 4px; font-size: 0.92rem; }
+      .tr-card ul, .tr-card ol { margin: 0; padding-left: 20px; }
+      .tr-card li { margin-bottom: 5px; }
+      .tr-card p { margin: 0; }
+      .tr-card ol + p { margin-top: 10px; }
+      .tr-cost { color: var(--muted); font-size: 0.86rem; margin-top: 3px; }
+      .tr-cost b { color: var(--text); }
+      .tr-first { background: var(--sel); border-radius: 999px; padding: 1px 9px; font-size: 0.75rem; font-weight: 600; }
+      .tr-step { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.92rem; }
+      .tr-step button { padding: 7px 14px; font-size: 0.88rem; flex-shrink: 0; }
+      .tr-tick { color: var(--ok); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+      .tr-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+      .tr-top button { padding: 6px 12px; font-size: 0.85rem; }
+      .tr-bar { display: flex; justify-content: space-between; margin-top: 10px; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+      .tr-ask { margin: 4px 0 10px; line-height: 1.45; font-weight: 600; }
+      .tr-ask .k { font-weight: 400; }
+      #trBoard .wcell { cursor: pointer; }
+      #trBoard .wcell.tr-lit { background: var(--accent); color: #fff; }
+      #trBoard .wcell.tr-sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+      .tr-pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; margin-top: 10px; }
+      .tr-pad button { padding: 11px 0; font-size: 1.15rem; font-weight: 600; }
+      .tr-msg { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--line); background: var(--panel); line-height: 1.5; font-size: 0.92rem; min-height: 4.2em; }
+      .tr-msg.ok { border-color: var(--ok); }
+      .tr-msg.bad { border-color: var(--bad); }
+      .tr-msg.hint { border-color: var(--warn); }
+      .tr-done { margin: 12px 0; }
+      .tr-done p { margin: 10px 0 0; line-height: 1.5; }
+      .tr-figs { display: flex; gap: 28px; flex-wrap: wrap; }
+      .tr-figs .stat b { display: block; font-size: 1.6rem; line-height: 1.2; }
       /* ---- step-by-step solve walkthrough ---- */
       /* A read-only replay board: every empty cell shows its candidates in a 3×3 grid, the digits the
          solver placed are amber (givens stay black), and whatever a step removes is struck in red
@@ -825,7 +857,7 @@
             <button id="whoami" class="whoami" title="Profile — tap to switch or sign in">Playing as: Guest</button>
             <button id="homeBtn" class="home" title="Back to your game">🏠 Home</button>
             <button id="libraryBtn">Game library</button>
-            <button id="practiceBtn" title="Drill one technique at a time">Practice</button>
+            <button id="practiceBtn" title="Your training plan, and drills for one technique at a time">Practice</button>
             <label class="file">Import screenshot<input id="file" type="file" accept="image/*" /></label>
             <button id="start" class="sep">Start solving</button>
             <button id="hint">Hint</button>
@@ -1411,6 +1443,7 @@
           return;
         }
         if (!statsEl.hidden) return;
+        if (training && !libraryPanel.hidden) { trainKeydown(e); return; }   // digits answer the round, not the game underneath
         if (!leaderboardPanel.hidden) return; // its edit form takes digits and ":" — never let them reach the board
         if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) { if (solving) (e.shiftKey ? redo() : undo()); e.preventDefault(); return; }
         if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) { if (solving) redo(); e.preventDefault(); return; }
@@ -5388,7 +5421,7 @@
       }
       function closeLibrary() {
         if (!libraryPanel.hidden) {
-          editingId = null; histEditing = null; libraryPanel.hidden = true;
+          stopTraining(); editingId = null; histEditing = null; libraryPanel.hidden = true;
           boardEl.style.display = ""; document.querySelector(".pad").style.display = ""; syncAutoPause();
         }
       }
@@ -5412,7 +5445,7 @@
           `<div id="libContent"></div>`;
         document.getElementById("lb").onclick = closeLibrary;
         libraryPanel.querySelectorAll(".lib-tab").forEach((b) => (b.onclick = () => {
-          libTab = b.dataset.tab; editingId = null; histEditing = null; renderGameLibrary();
+          stopTraining(); libTab = b.dataset.tab; editingId = null; histEditing = null; renderGameLibrary();
         }));
         if (libTab === "history") renderHistoryTab();
         else if (libTab === "catalog") renderCatalogTab();
@@ -6036,6 +6069,7 @@
       // ---- Practice tab (drill one technique at a time) ----
       function renderPracticeTab() {
         const content = document.getElementById("libContent"); if (!content) return;
+        if (training) return paintTraining();   // a sync redraws this panel; the round carries on
         let rows = "";
         for (const t of TRAINER_TECHS) {
           const tier = tierForRank(TECH_RANK[t] || 3), color = TECH_COLORS[t] || "#94a3b8", n = TRAINER_BANK[t].length;
@@ -6052,7 +6086,8 @@
              <div class="card">Picked from where you've needed help or run slow. Drill these first.</div>${recHTML}
              <h3 style="margin:16px 0 8px">All techniques</h3>`
           : `<div class="card">Play a few games and I'll recommend drills for the techniques you're weakest at. For now, pick any below.</div>`;
-        content.innerHTML = `<div class="card">Drill one technique at a time. Each puzzle is picked so that technique is its toughest step — solve it and train your eye for the pattern. <b>Learn</b> shows a worked example; <b>Drill</b> loads a puzzle.</div>${recBlock}${rows}`;
+        content.innerHTML = `${trainingHTML()}<h3 style="margin:22px 0 8px">Full-puzzle drills</h3><div class="card">Drill one technique at a time. Each puzzle is picked so that technique is its toughest step — solve it and train your eye for the pattern. <b>Learn</b> shows a worked example; <b>Drill</b> loads a puzzle.</div>${recBlock}${rows}`;
+        content.querySelectorAll(".tr-go").forEach((b) => (b.onclick = () => startTraining(b.dataset.skill, Number(b.dataset.step))));
         content.querySelectorAll(".drill-learn").forEach((b) => (b.onclick = () => openExample(b.dataset.t)));
         content.querySelectorAll(".drill-play").forEach((b) => (b.onclick = () => loadDrill(b.dataset.t)));
       }
@@ -6220,6 +6255,422 @@
           </div>`;
         }
         return rows;
+      }
+
+      // ---- training: short coached rounds on the techniques eating your time ----
+      // The drills above are whole puzzles, which is the wrong size of exercise for a single: most of
+      // the time goes on everything else. These are boards with one thing to find, ten to a round,
+      // working up from reading one spot to searching the whole grid. The plan comes from the same two
+      // shaded cells per difficulty as the averages table, so it moves on when you do.
+      const TRAIN_REPS = 10, TRAIN_PASS = 8;
+      // What to look at, the question to ask, and the habit that costs the time.
+      const COACH = {
+        "Full house": {
+          focus: ["After every digit you place, glance along its row, its column and its box. If one gap is left, fill it before you do anything else.",
+            "Don't go hunting for these. They turn up because of the digit you just placed, so that's the only place to look."],
+          think: "“What's missing?” Count 1 to 9 through the row, column or box. The number you can't find is the answer.",
+          trap: "Noticing one, leaving it for later, then having to find it again." },
+        "Naked single": {
+          focus: ["Check crowded gaps only. Find a row, column or box with two to four gaps, then pick the gap whose other two lines are busy as well.",
+            "Sweep the boxes once first. When that stops giving you digits, switch to crowded gaps straight away instead of sweeping again.",
+            "After you place a digit, recheck the gaps in its row, column and box. These tend to come in runs."],
+          think: "“What is this row missing?” Say it's 2, 5 and 8. Cross off any you can see from the gap's column and box. One left: place it. Two left: move on at once.",
+          trap: "Testing 1 to 9 in every empty cell. Starting from the missing digits is a far shorter list." },
+        "Hidden single (box)": {
+          focus: ["Sweep by digit, not by box. Start with the digit that's already on the board most.",
+            "Read three boxes at a time. If two boxes side by side have the digit, two of the three rows in the next box are already ruled out.",
+            "Take a digit through all nine boxes before you change digit. When you place one, sweep that same digit again."],
+          think: "“Where can the 7 go in this box?” Let every 7 you can see rule out its whole row and column. One gap left: place it. Two or more: next box, without lingering.",
+          trap: "Staring at a box and asking which digits it needs. That's up to nine questions where a sweep asks one." },
+        "Hidden single (row/column)": {
+          focus: ["Save these for when the box sweep has run dry. The box still has room for the digit, so a box sweep can't show you them.",
+            "Pick the fullest rows and columns first, with three to five gaps.",
+            "Take each missing digit in turn and check it against every gap in the line."],
+          think: "“Where can this row's 7 go?” For each gap, look up and down its column and round its box for a 7. One gap left: place it.",
+          trap: "Stopping when the box allows two places. The line can still settle it." },
+        "Pointing pair": {
+          focus: ["Look for a box where a digit has only two or three places left, all in one row or column.",
+            "Follow that line out of the box: the digit can't go anywhere else along it.",
+            "Go straight to the boxes the line runs through. One of them has often just been narrowed to a single gap."],
+          think: "“I don't know which gap it is, but I know which line.” Treat the line as if the digit were already on it.",
+          trap: "Moving on because the box isn't settled. Two places in a line still tells you something." },
+        "Naked pair": {
+          focus: ["Look for gaps down to two candidates, and match them up within a row, column or box.",
+            "Once you have a pair, clear both digits from the rest of that unit, then recheck the gaps you changed."],
+          think: "“These two cells use up these two digits.” It doesn't matter which is which.",
+          trap: "Finding the pair and stopping there. The digit you want is in the cells it clears." },
+        "Hidden pair": {
+          focus: ["Look for two digits that each have only two places in a unit, and the same two.",
+            "Clear everything else from those two cells, then look again."],
+          think: "“Which digits are running out of room here?” Count places for a digit, not candidates in a cell.",
+          trap: "Being put off by the extra candidates in the two cells. They're what hides the pair." },
+      };
+      // Each round: what's given, what you're asked for, and a fixed goal in ms where one makes sense.
+      // The whole-board rounds have none: their goal is set from your own average in real games.
+      const TRAIN_STEPS = {
+        "Full house": [
+          { name: "Name the missing digit", ask: "digit", goal: 3000, say: "The shaded row, column or box has one gap. Which digit is missing?" },
+          { name: "Spot the gap", ask: "both", say: "Somewhere a row, column or box has just one gap left. Find it and fill it." }],
+        "Naked single": [
+          { name: "Read one cell", ask: "digit", goal: 10000, say: "Only one digit fits the marked cell. Which one?" },
+          { name: "Pick the right cell", ask: "both", goal: 20000, say: "One of the three marked cells is settled, and two aren't. Find it and fill it." },
+          { name: "Whole board", ask: "both", say: "Find any cell with only one digit left that fits, and fill it." }],
+        "Hidden single (box)": [
+          { name: "One digit, one box", ask: "cell", goal: 5000, say: "Tap the one cell in the shaded box where the {n} can go." },
+          { name: "One digit, nine boxes", ask: "cell", goal: 10000, say: "Sweep the {n}s. Tap a cell that has to be {n} because nowhere else in its box works." },
+          { name: "Whole board", ask: "both", say: "Sweep the digits and place one that has a single spot left in its box." }],
+        "Hidden single (row/column)": [
+          { name: "One digit, one line", ask: "cell", goal: 8000, say: "Tap the one cell in the shaded line where the {n} can go." },
+          { name: "One digit, every line", ask: "cell", goal: 20000, say: "Tap a cell that has to be {n} because nowhere else in its row or column works." },
+          { name: "Whole board", ask: "both", say: "The boxes have run dry. Place a digit that has a single spot left in its row or column." }],
+      };
+      const trainKey = () => "sudoku-coach:training" + (profile && profile.id ? ":" + profile.id : "");
+      function trainLog(skill, step) {
+        try { return (JSON.parse(localStorage.getItem(trainKey())) || []).filter((x) => x.skill === skill && x.step === step); } catch { return []; }
+      }
+      function logRound(entry) {
+        let all; try { all = JSON.parse(localStorage.getItem(trainKey())) || []; } catch { all = []; }
+        try { localStorage.setItem(trainKey(), JSON.stringify([...all, entry].slice(-300))); } catch { /* storage full: the round still counted */ }
+      }
+      // Several labels are one skill to train.
+      function skillOf(tech) {
+        if (tech === "Hidden single") return HS_BOX;
+        if (tech === "Pointing triple" || tech === "Locked candidate") return "Pointing pair";
+        return TRAIN_STEPS[tech] ? tech : drillKey(tech);
+      }
+      // The shaded techniques across the difficulties, the one costing most per game first.
+      function trainingPlan(games) {
+        const zones = autopilotZones(games), by = new Map();
+        for (const d of DIFFICULTIES) {
+          const gs = games.filter((g) => g.difficulty === d && (g.moves || []).length);
+          if (!gs.some((g) => g.solved)) continue;
+          for (const t of techsAt(games, d, zones)) {
+            if (!t.costly) continue;
+            const skill = skillOf(t.tech);
+            if (!by.has(skill)) by.set(skill, { skill, at: [], perGame: 0 });
+            const p = by.get(skill); p.at.push({ d, avg: t.avg }); p.perGame = Math.max(p.perGame, t.total / gs.length);
+          }
+        }
+        return [...by.values()].sort((a, b) => b.perGame - a.perGame);
+      }
+      const planFor = (skill) => trainingPlan(lsGet(STATS_KEY)).find((p) => p.skill === skill);
+      // Whole-board rounds aim for a quarter off your slowest average in real games.
+      function trainGoal(skill, step) {
+        const s = TRAIN_STEPS[skill][step]; if (s.goal) return s.goal;
+        const p = planFor(skill), avg = p ? Math.max(...p.at.map((x) => x.avg)) : 0;
+        return avg ? Math.max(3000, Math.round(avg * 0.75 / 1000) * 1000) : 20000;
+      }
+      const roundPassed = (x, goal) => x.clean >= TRAIN_PASS && x.avg <= goal;
+
+      // --- boards ---
+      function quickSolve(grid) {
+        const g = clone(grid);
+        const go = () => {
+          let at = null, best = null;
+          for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) if (!g[r][c]) {
+            const cand = candidates(g, r, c);
+            if (!best || cand.length < best.length) { best = cand; at = [r, c]; }
+          }
+          if (!best) return true;
+          for (const n of best) { g[at[0]][at[1]] = n; if (go()) return true; }
+          g[at[0]][at[1]] = 0; return false;
+        };
+        return go() ? g : null;
+      }
+      const gapsIn = (u, grid) => u.cells.filter(([r, c]) => !grid[r][c]);
+      const unitsOf = (r, c) => UNITS.filter((u) => u.cells.some(([a, b]) => a === r && b === c));
+      const emptyCells = (grid) => UNITS.slice(0, 9).flatMap((u) => gapsIn(u, grid));
+      // Every cell this technique settles from the placed digits alone.
+      function settledBy(skill, M, grid) {
+        const out = [];
+        for (const [r, c] of emptyCells(grid)) {
+          if (skill === "Full house") { if (unitsOf(r, c).some((u) => gapsIn(u, grid).length === 1)) out.push({ r, c, n: [...M[r][c]][0] }); }
+          else if (skill === "Naked single") { if (M[r][c].size === 1) out.push({ r, c, n: [...M[r][c]][0] }); }
+          else for (const n of M[r][c]) {
+            const units = hiddenUnitsFor(M, grid, r, c, n);
+            if (units.length && (units[0].kind === "box") === (skill === HS_BOX)) out.push({ r, c, n, unit: units[0] });
+          }
+        }
+        return out;
+      }
+      const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+      // Whether a board suits a round, and what it asks if so. Null when it doesn't.
+      function repFrom(skill, step, grid, sol) {
+        const M = candMap(grid), found = settledBy(skill, M, grid), empties = emptyCells(grid).length;
+        if (!found.length) return null;
+        const full = skill === "Full house" ? found : settledBy("Full house", M, grid);
+        const base = { skill, step, grid, sol, marked: [], unit: [], digit: 0 };
+        const only = (t, more) => ({ ...base, target: t, accept: [t], ...more });
+        if (skill === "Full house") {
+          if (empties < 8 || (step === 1 && found.length > 3)) return null;
+          const t = pickOne(found), u = unitsOf(t.r, t.c).find((x) => gapsIn(x, grid).length === 1);
+          return step === 0 ? only(t, { marked: [[t.r, t.c]], unit: u.cells }) : { ...base, target: t, accept: found };
+        }
+        if (empties < 24 || full.length) return null;   // the quick finish is never where the time goes
+        if (skill === "Naked single") {
+          const t = pickOne(found);
+          if (step === 0) return only(t, { marked: [[t.r, t.c]] });
+          if (step === 1) {
+            const near = emptyCells(grid).filter(([r, c]) => M[r][c].size === 2 || M[r][c].size === 3).sort(() => Math.random() - 0.5).slice(0, 2);
+            return near.length < 2 ? null : only(t, { marked: [[t.r, t.c], ...near].sort((a, b) => a[0] - b[0] || a[1] - b[1]) });
+          }
+          // The moment these cost you: every box sweep has run dry.
+          return settledBy(HS_BOX, M, grid).some((h) => M[h.r][h.c].size > 1) ? null : { ...base, target: t, accept: found };
+        }
+        if (skill === HS_LINE && step === 2 && settledBy(HS_BOX, M, grid).length) return null;
+        const roomy = found.filter((f) => gapsIn(f.unit, grid).length >= (skill === HS_BOX ? 3 : 4));
+        if (!roomy.length) return null;
+        const t = pickOne(roomy);
+        if (step === 0) return only(t, { digit: t.n, unit: t.unit.cells });
+        if (step === 1) return { ...base, target: t, accept: found.filter((f) => f.n === t.n), digit: t.n };
+        return found.length > 5 ? null : { ...base, target: t, accept: found };
+      }
+      // Play a real puzzle forward the way a person would and stop at a random suitable board.
+      function makeRep(skill, step, levels) {
+        const pool = CATALOG.filter((p) => levels.includes(p.difficulty));
+        for (let tries = 0; tries < 40; tries++) {
+          const p = pickOne(tries < 25 && pool.length ? pool : CATALOG), sol = quickSolve(p.grid);
+          if (!sol) continue;
+          const g = clone(p.grid), options = [];
+          for (let left = emptyCells(g).length; left > 0; left--) {
+            const rep = repFrom(skill, step, clone(g), sol); if (rep) options.push(rep);
+            const M = candMap(g);
+            let next = findFullHouse(M, g) || findHiddenSingle(M, g) || findNakedSingle(M, g);
+            if (!next) { const [r, c] = emptyCells(g).sort((a, b) => M[a[0]][a[1]].size - M[b[0]][b[1]].size)[0]; next = { r, c }; }
+            g[next.r][next.c] = sol[next.r][next.c];
+          }
+          if (options.length) return pickOne(options);
+        }
+        return null;
+      }
+      // Your own slowest moves with this technique, as the board stood when you got stuck.
+      function ownReps(skill, step) {
+        const games = lsGet(STATS_KEY), zones = autopilotZones(games), slow = [];
+        for (const g of games) if (g.solved && canRetime(g)) g.moves.forEach((m, i) => {
+          if (m.correct && !m.hinted && typeof m.dt === "number" && skillOf(m.tech) === skill && !inAutopilot(g, i, zones)) slow.push({ g, i, dt: m.dt });
+        });
+        const out = [];
+        for (const { g, i, dt } of slow.sort((a, b) => b.dt - a.dt).slice(0, 40).sort(() => Math.random() - 0.5)) {
+          if (out.length === 4) break;
+          const grid = boardBeforeMove(g, i), found = settledBy(skill, candMap(grid), grid), m = g.moves[i];
+          const t = found.find((f) => f.r === m.r && f.c === m.c && f.n === m.n);
+          if (t) out.push({ skill, step, grid, sol: g.solution, marked: [], unit: [], digit: 0, target: t, accept: found, from: { d: g.difficulty, at: g.startedAt, dt } });
+        }
+        return out;
+      }
+
+      // --- a round ---
+      let training = null;   // { skill, step, reps, i, results, misses, helped, sel, msg, phase: "ask" | "told" | "done", ms, since }
+      function startTraining(skill, step) {
+        const p = planFor(skill), levels = p ? p.at.map((x) => x.d) : DIFFICULTIES;
+        const reps = step === TRAIN_STEPS[skill].length - 1 ? ownReps(skill, step) : [];
+        while (reps.length < TRAIN_REPS) { const r = makeRep(skill, step, levels); if (!r) break; reps.push(r); }
+        if (!reps.length) return;
+        training = { skill, step, reps: reps.sort(() => Math.random() - 0.5), i: -1, results: [] };
+        openTraining(); nextRep();
+      }
+      // The game library is the panel this lives in; opening it is what pauses the game underneath.
+      function openTraining() { if (libraryPanel.hidden || libTab !== "practice") openLibrary("practice"); }
+      function stopTraining() { training = null; clearInterval(trainTick); }
+      let trainTick = null;
+      const trainMs = () => training.ms + (training.since ? Date.now() - training.since : 0);
+      function nextRep() {
+        const t = training; t.i++;
+        if (t.i >= t.reps.length) return finishTraining();
+        Object.assign(t, { phase: "ask", misses: 0, helped: 0, sel: null, msg: null, lit: 0, ms: 0, since: Date.now() });
+        clearInterval(trainTick);
+        trainTick = setInterval(() => { const el = document.getElementById("trClock"); if (el && training && training.phase === "ask") el.textContent = fmtTime(trainMs()); }, 250);
+        paintTraining(true);
+      }
+      // Time with the page in the background isn't time spent looking.
+      document.addEventListener("visibilitychange", () => {
+        if (!training || training.phase !== "ask") return;
+        if (document.hidden) { training.ms = trainMs(); training.since = 0; } else training.since = Date.now();
+      });
+      const wordList = (a, word = "and") => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} ${word} ${a[a.length - 1]}`);
+      // The unit worth starting from: the one with the fewest gaps that still leaves something to work out.
+      function fullestUnit(rep, r, c) {
+        const g = rep.grid, us = unitsOf(r, c).sort((a, b) => gapsIn(a, g).length - gapsIn(b, g).length);
+        return rep.skill === "Full house" ? us[0] : us.find((u) => gapsIn(u, g).length > 1) || us[0];
+      }
+      // The reasoning to copy: start from the fullest unit, or from the digit, and rule out.
+      function reasoning(rep, t) {
+        const g = rep.grid;
+        if (rep.skill === "Full house") {
+          const u = fullestUnit(rep, t.r, t.c);
+          return { text: `${loc(t.r, t.c)} was the last gap in ${u.name}, and ${t.n} was the digit missing.`, unit: u.cells, by: [] };
+        }
+        if (rep.skill === "Naked single") {
+          const u = fullestUnit(rep, t.r, t.c);
+          const have = new Set(u.cells.map(([r, c]) => g[r][c])), missing = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => !have.has(d));
+          const by = missing.filter((d) => d !== t.n).map((d) => ({ d, ...blockerCell(g, t.r, t.c, d) }));
+          return { text: `Start with ${u.name}, the fullest: it's missing ${wordList(missing)}. From ${loc(t.r, t.c)} you can see ${wordList(by.map((b) => `the ${b.d} in ${b.unit}`))}. That leaves ${t.n}.`, unit: u.cells, by: by.map((b) => [b.r, b.c]) };
+        }
+        const u = t.unit, by = new Map();
+        for (const [r, c] of gapsIn(u, g)) if (r !== t.r || c !== t.c) { const b = blockerCell(g, r, c, t.n); if (b) by.set(loc(b.r, b.c), [b.r, b.c]); }
+        return { text: `In ${u.name}, the ${t.n}${by.size === 1 ? "" : "s"} at ${wordList([...by.keys()])} rule${by.size === 1 ? "s" : ""} out every other gap. Only ${loc(t.r, t.c)} is left.`, unit: u.cells, by: [...by.values()] };
+      }
+      // Why an answer isn't settled: what it clashes with, or what else is still possible.
+      function whyNot(rep, r, c, n) {
+        const g = rep.grid, M = candMap(g), b = blockerCell(g, r, c, n);
+        if (b) return `${loc(r, c)} can't be ${n}: there's already a ${n} in ${b.unit}, at ${loc(b.r, b.c)}.`;
+        if (rep.skill === "Full house") return `${loc(r, c)} isn't the last gap in its row, column or box yet.`;
+        if (rep.skill === "Naked single") return `${loc(r, c)} could still be ${wordList([...M[r][c]].sort(), "or")}, so nothing settles it yet. Two or more left means move on.`;
+        const u = unitsOf(r, c).filter((x) => (x.kind === "box") === (rep.skill === HS_BOX)).sort((x, y) => gapsIn(x, g).length - gapsIn(y, g).length)[0];
+        const spots = u.cells.filter(([a, d]) => !(a === r && d === c) && M[a][d].has(n)).map(([a, d]) => loc(a, d));
+        return `In ${u.name}, ${n} could also go in ${wordList(spots, "or")}, so ${loc(r, c)} isn't settled yet.`;
+      }
+      function answerRep(r, c, n) {
+        const t = training, rep = t.reps[t.i]; if (t.phase !== "ask") return;
+        const hit = rep.accept.find((a) => a.r === r && a.c === c && a.n === n);
+        if (hit) return settleRep(hit);
+        const M = candMap(rep.grid);
+        // Right for another reason isn't a slip, it just isn't what this round is practising.
+        const other = n === rep.sol[r][c] && !rep.marked.length && describeCorrect(M, rep.grid, r, c, n).tech;
+        if (other && ["Full house", "Naked single", HS_BOX, HS_LINE].includes(other)) t.msg = { kind: "info", text: `${n} does go there, but as a ${techName(other)}. This round is about ${techName(rep.skill).replace(/^(\w+ \w+)/, "$1s")}, so keep looking.` };
+        else { t.misses++; t.msg = { kind: "bad", text: whyNot(rep, r, c, n) }; }
+        paintTraining();
+      }
+      function settleRep(hit, shown = false) {
+        const t = training, rep = t.reps[t.i];
+        t.ms = trainMs(); t.since = 0; t.phase = "told"; t.sel = hit; t.lit = 0;
+        t.results.push({ ms: t.ms, clean: !t.misses && !t.helped });
+        const why = reasoning(rep, hit), own = rep.from
+          ? ` ${rep.from.d} game, ${shortDate(rep.from.at)}: this took you ${fmtDt(rep.from.dt)}. ${shown ? "" : `Just now: ${fmtDt(t.ms)}.`}` : "";
+        t.why = why; t.msg = { kind: shown ? "info" : "ok", text: why.text, own };
+        paintTraining();
+      }
+      // First press points you at the right place, the second walks you through it.
+      function helpRep() {
+        const t = training, rep = t.reps[t.i], g = rep.target; if (t.phase !== "ask") return;
+        t.helped++;
+        if (t.helped > 1) return settleRep(g, true);
+        const u = rep.skill.startsWith("Hidden") ? g.unit : fullestUnit(rep, g.r, g.c);
+        t.nudge = u.cells;
+        if (rep.skill.startsWith("Hidden")) { t.lit = g.n; t.msg = { kind: "hint", text: `Follow the ${g.n}s. Each one rules out its whole row and column. Now look at ${u.name}.` }; }
+        else if (rep.skill === "Full house") t.msg = { kind: "hint", text: `Look at ${u.name} and count 1 to 9.` };
+        else t.msg = { kind: "hint", text: `Look at ${u.name}. Which digits is it missing? Cross off the ones ${loc(g.r, g.c)} can already see.` };
+        paintTraining();
+      }
+      function finishTraining() {
+        const t = training; clearInterval(trainTick); t.phase = "done";
+        t.before = trainLog(t.skill, t.step);
+        t.round = { skill: t.skill, step: t.step, at: Date.now(), n: t.results.length, clean: t.results.filter((x) => x.clean).length, avg: mean(t.results.map((x) => x.ms)) };
+        logRound(t.round); paintTraining(true);
+      }
+      const shortDate = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+      // --- drawing ---
+      function paintTraining(top = false) {
+        const box = document.getElementById("libContent"); if (!box || !training) return;
+        const t = training, steps = TRAIN_STEPS[t.skill], step = steps[t.step];
+        const head = `<div class="tr-top"><button id="trQuit">← Plan</button><b>${esc(t.skill)}</b><span class="k">Round ${t.step + 1} of ${steps.length}: ${esc(step.name)}</span></div>`;
+        if (t.phase === "done") box.innerHTML = head + trainDoneHTML();
+        else {
+          const rep = t.reps[t.i], told = t.phase === "told", n = rep.digit;
+          box.innerHTML = `${head}
+            <div class="tr-bar"><span>Board ${t.i + 1} of ${t.reps.length}</span><span id="trClock">${fmtTime(trainMs())}</span></div>
+            <p class="tr-ask">${esc(step.say.replace(/\{n\}/g, n))}${rep.from ? ` <span class="k">From one of your own games.</span>` : ""}</p>
+            <div id="trBoard"></div>
+            ${step.ask === "cell" ? "" : `<div class="tr-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button data-n="${d}"${told ? " disabled" : ""}>${d}</button>`).join("")}</div>`}
+            <div class="tr-msg ${t.msg ? t.msg.kind : ""}" aria-live="polite">${t.msg ? `${t.msg.kind === "ok" ? "<b>Yes.</b> " : ""}${esc(t.msg.text)}${t.msg.own ? `<br /><span class="k">${esc(t.msg.own)}</span>` : ""}` : `<span class="k">${step.ask === "digit" ? "Tap the digit." : step.ask === "cell" ? "Tap a cell to answer." : "Tap a cell, then a digit."} Tap a placed digit to light up its matches.</span>`}</div>
+            <div class="actions">${told ? `<button id="trNext" class="primary">${t.i + 1 < t.reps.length ? "Next board" : "See how you did"}</button>` : `<button id="trHelp">${t.helped ? "Show me" : "Where do I look?"}</button>`}</div>`;
+          paintTrainBoard(rep, told);
+          box.querySelectorAll(".tr-pad button").forEach((b) => (b.onclick = () => trainDigit(Number(b.dataset.n))));
+          const next = document.getElementById("trNext"), help = document.getElementById("trHelp");
+          if (next) { next.onclick = nextRep; next.focus({ preventScroll: true }); }
+          if (help) help.onclick = helpRep;
+        }
+        document.getElementById("trQuit").onclick = () => { stopTraining(); renderGameLibrary(); };
+        const again = document.getElementById("trAgain"), on = document.getElementById("trOn");
+        if (again) again.onclick = () => startTraining(t.skill, t.step);
+        if (on) on.onclick = () => startTraining(t.skill, t.step + 1);
+        if (top) box.scrollIntoView({ block: "start" });
+      }
+      function paintTrainBoard(rep, told) {
+        const t = training, g = clone(rep.grid), blankMarks = blank(null).map((r) => r.map(() => []));
+        const unit = told ? t.why.unit : t.helped ? t.nudge : rep.unit, focus = told ? t.why.by : [];
+        if (told) g[t.sel.r][t.sel.c] = t.sel.n;
+        const cells = document.getElementById("trBoard");
+        renderWalkBoard(cells, { grid: g, marks: blankMarks, cut: [], placed: told ? [[t.sel.r, t.sel.c]] : [], placedCells: new Set(), target: told ? [] : rep.marked, focus, unit });
+        cells.querySelectorAll(".wcell").forEach((el) => {
+          const r = Number(el.dataset.row), c = Number(el.dataset.col);
+          if (t.lit && g[r][c] === t.lit) el.classList.add("tr-lit");
+          if (!told && t.sel && t.sel.r === r && t.sel.c === c) el.classList.add("tr-sel");
+          el.onclick = () => trainCell(r, c);
+        });
+      }
+      function trainCell(r, c) {
+        const t = training, rep = t.reps[t.i]; if (t.phase !== "ask") return;
+        const v = rep.grid[r][c];
+        if (v) { t.lit = t.lit === v ? 0 : v; return paintTraining(); }
+        if (TRAIN_STEPS[t.skill][t.step].ask === "cell") return answerRep(r, c, rep.digit);
+        t.sel = { r, c }; paintTraining();
+      }
+      function trainDigit(n) {
+        const t = training, rep = t.reps[t.i], ask = TRAIN_STEPS[t.skill][t.step].ask; if (t.phase !== "ask" || ask === "cell") return;
+        if (ask === "digit") return answerRep(rep.target.r, rep.target.c, n);
+        if (t.sel) return answerRep(t.sel.r, t.sel.c, n);
+        t.lit = t.lit === n ? 0 : n; t.msg = { kind: "info", text: "Tap the cell first, then its digit." }; paintTraining();
+      }
+      // Keyboard, while a round is up: digits answer, arrows move, Enter goes on.
+      function trainKeydown(e) {
+        const t = training; if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (t.phase === "ask" && e.key >= "1" && e.key <= "9") { trainDigit(Number(e.key)); e.preventDefault(); }
+        else if (t.phase === "ask" && e.key.startsWith("Arrow") && TRAIN_STEPS[t.skill][t.step].ask !== "digit") {
+          const at = t.sel || { r: 4, c: 4 }, d = { ArrowUp: [8, 0], ArrowDown: [1, 0], ArrowLeft: [0, 8], ArrowRight: [0, 1] }[e.key];
+          t.sel = t.sel ? { r: (at.r + d[0]) % 9, c: (at.c + d[1]) % 9 } : at; paintTraining(); e.preventDefault();
+        }
+        else if (t.phase === "ask" && e.key === "Enter" && t.sel && TRAIN_STEPS[t.skill][t.step].ask === "cell" && !e.target.closest("button")) { trainCell(t.sel.r, t.sel.c); e.preventDefault(); }
+        else if (e.key === "Escape") { stopTraining(); renderGameLibrary(); }
+      }
+      function trainDoneHTML() {
+        const t = training, r = t.round, steps = TRAIN_STEPS[t.skill], goal = trainGoal(t.skill, t.step), passed = roundPassed(r, goal);
+        const last = t.before[t.before.length - 1], best = t.before.length ? Math.min(...t.before.map((x) => x.avg)) : 0, more = t.step + 1 < steps.length;
+        const vs = !last ? "" : Math.round(((r.avg - last.avg) / last.avg) * 100);
+        const compare = !last ? "That's your first time on this round, so it's the one to beat."
+          : Math.abs(vs) < 5 ? `About the same pace as last time (${fmtDt(last.avg)}).`
+          : `${Math.abs(vs)}% ${vs < 0 ? "faster" : "slower"} than last time (${fmtDt(last.avg)}).${r.avg < best ? " Your best yet." : ""}`;
+        const advice = r.clean < TRAIN_PASS ? `Slow down first. Aim for ${TRAIN_PASS} right without help, then work on the clock.`
+          : !passed ? `You're finding them, so now it's about pace. The habit to drop: ${COACH[t.skill].trap}`
+          : more ? "That's this round done. The next one gives you less to go on."
+          : "That's the full set. Keep it sharp with a round before you play, and watch your average in Stats.";
+        return `<div class="card tr-done"><div class="tr-figs"><div class="stat"><b>${r.clean}/${r.n}</b><span class="k">right first time, no help</span></div>
+            <div class="stat"><b>${fmtDt(r.avg)}</b><span class="k">average · goal ${fmtDt(goal)}</span></div></div>
+          <p>${esc(compare)}</p><p>${esc(advice)}</p></div>
+          <div class="actions">${more ? `<button id="trOn"${passed ? ' class="primary"' : ""}>Next round</button>` : ""}<button id="trAgain"${passed && more ? "" : ' class="primary"'}>Go again</button></div>`;
+      }
+
+      // --- the plan ---
+      const SINGLES_ORDER = `<ol class="tr-order">
+          <li><b>Finish what's nearly full.</b> Any row, column or box with one gap.</li>
+          <li><b>Sweep the digits, once.</b> Take each digit through all nine boxes, busiest digit first.</li>
+          <li><b>Check the crowded gaps.</b> Name what a line is missing, then cross off.</li>
+          <li><b>Try the fullest rows and columns.</b> Where can each missing digit go?</li>
+          <li><b>Only then reach for notes and pairs.</b></li></ol>
+          <p>Each time you place a digit, look at its row, column and box, then carry on from where you were. If a step gives you nothing on one full pass, go to the next one. Most lost time is a second pass over ground you've already checked.</p>`;
+      function trainingHTML() {
+        const plan = trainingPlan(lsGet(STATS_KEY)), own = plan.length > 0;
+        const items = own ? plan : [HS_BOX, "Naked single", "Full house"].map((skill) => ({ skill, at: [] }));
+        const cards = items.map((p, i) => {
+          const c = COACH[p.skill], steps = TRAIN_STEPS[p.skill], quick = p.at.length && p.at.every((x) => x.avg <= 5000);
+          const where = p.at.map((x) => `${esc(x.d)} <b>${fmtDt(x.avg)}</b>`).join(" · ");
+          const cost = !p.at.length ? "" : `<div class="tr-cost">${where} a move, about <b>${fmtTime(p.perGame)}</b> a game${p.at.length > 1 ? " at the most" : ""}.${quick ? " You're already quick at these. They add up because there are so many, so treat this as polish." : ""}</div>`;
+          const coach = c ? `<h4>What to focus on</h4><ul>${c.focus.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><h4>How to think about it</h4><p>${esc(c.think)}</p><h4>Habit to drop</h4><p>${esc(c.trap)}</p>`
+            : `<p>${esc(TECH_INFO[p.skill] || TECH_TEXT[p.skill] || "")}</p>`;
+          const nextStep = steps ? Math.max(0, steps.findIndex((s, k) => !trainLog(p.skill, k).some((x) => roundPassed(x, trainGoal(p.skill, k))))) : 0;
+          const rounds = steps ? `<h4>Train it</h4>${steps.map((s, k) => {
+            const log = trainLog(p.skill, k), done = log.some((x) => roundPassed(x, trainGoal(p.skill, k)));
+            const best = log.length ? Math.min(...log.map((x) => x.avg)) : 0;
+            return `<div class="tr-step"><div><b>${k + 1}. ${esc(s.name)}</b>${done ? ` <span class="tr-tick">✓ goal met</span>` : ""}<br /><span class="k">${log.length ? `Last ${fmtDt(log[log.length - 1].avg)}, ${log[log.length - 1].clean}/${log[log.length - 1].n} · best ${fmtDt(best)} · ` : ""}goal ${fmtDt(trainGoal(p.skill, k))}</span></div>
+              <button class="tr-go${k === nextStep ? " primary" : ""}" data-skill="${esc(p.skill)}" data-step="${k}">Start</button></div>`;
+          }).join("")}` : `<div class="actions"><button class="drill-learn" data-t="${esc(p.skill)}">See an example</button>${(TRAINER_BANK[p.skill] || []).length ? `<button class="drill-play primary" data-t="${esc(p.skill)}">Drill a puzzle</button>` : ""}</div>`;
+          return `<details class="card tr-card"${i === 0 ? " open" : ""}><summary><span style="color:${TECH_COLORS[p.skill] || "#94a3b8"}">●</span> <b>${esc(p.skill)}</b>${i === 0 && own ? ` <span class="tr-first">Start here</span>` : ""}${cost}</summary>${coach}${rounds}</details>`;
+        }).join("");
+        return `<h3 style="margin:6px 0 8px">Your training plan</h3>
+          <p class="hintline">${own ? "Built from the techniques taking the most of your time at each level, the shaded ones in Stats, with the costliest first." : "The three techniques every puzzle leans on. Once you've finished some games, this follows the ones taking you longest."} Each round is ${TRAIN_REPS} short boards.</p>
+          ${cards}
+          <details class="card tr-card"><summary><b>What order to look in</b><div class="tr-cost">A routine for a whole game</div></summary>${SINGLES_ORDER}</details>`;
       }
 
       // ---- stats / deep dive ----
@@ -6802,6 +7253,7 @@
         return markCostly(Object.entries(by).map(([tech, dts]) => ({ tech, avg: mean(dts), total: mean(dts) * dts.length })))
           .sort((a, b) => techRank(a.tech) - techRank(b.tech) || a.tech.localeCompare(b.tech));
       }
+      const techsAt = (games, d, zones) => techAverages(games.filter((g) => g.difficulty === d).flatMap((g) => focusMoves(g, zones)).filter((m) => typeof m.dt === "number"));
       function avgTimesHTML(games, diffs) {
         const zones = autopilotZones(games);
         const rows = diffs.map((d) => {
@@ -6810,7 +7262,7 @@
           const times = solved.map((g) => g.totalMs);
           const moves = games.filter((g) => g.difficulty === d).flatMap((g) => g.moves || []).filter((m) => typeof m.dt === "number");
           return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)), auto: !!zones[d],
-            techs: techAverages(games.filter((g) => g.difficulty === d).flatMap((g) => focusMoves(g, zones)).filter((m) => typeof m.dt === "number")) };
+            techs: techsAt(games, d, zones) };
         }).filter(Boolean);
         if (!rows.length) return "";
         return `<div class="card avg-card"><div class="avg-head"><b>Your averages</b> <span class="k">across every solved game</span></div>
@@ -6832,7 +7284,8 @@
         const auto = rows.filter((r) => r.auto).map((r) => r.d), where = auto.length === rows.length ? "" : ` of ${auto.join(" and ")}`;
         return `<div class="techs"><b>Average per move</b><br /><span class="k">Easiest technique to hardest.${auto.length ? ` Autopilot moves are left out${where}.` : ""} <span class="costly">Shaded</span>: the two taking the most of your time at each level, counting how often they come up.</span></div>
           <table class="tech-avgs"><tr><td></td>${rows.map((r) => `<th scope="col"><span style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">●</span> ${esc(r.d)}</th>`).join("")}</tr>
-          ${names.map((name) => `<tr><th scope="row">${esc(name)}</th>${cols.map((by) => { const t = by.get(name); return `<td${t?.costly ? ` class="costly"` : ""}>${t ? `<b>${fmtDt(t.avg)}</b>` : `<span class="k">–</span>`}</td>`; }).join("")}</tr>`).join("")}</table>`;
+          ${names.map((name) => `<tr><th scope="row">${esc(name)}</th>${cols.map((by) => { const t = by.get(name); return `<td${t?.costly ? ` class="costly"` : ""}>${t ? `<b>${fmtDt(t.avg)}</b>` : `<span class="k">–</span>`}</td>`; }).join("")}</tr>`).join("")}</table>
+          <div class="actions"><button id="trainThese" class="primary">Train the shaded ones</button></div>`;
       }
 
 
@@ -8348,6 +8801,8 @@
         statsEl.querySelectorAll(".tt-card").forEach((c) => (c.onclick = () => openTechTrend(c.dataset.tt)));
         statsEl.querySelectorAll(".drill-learn").forEach((b) => (b.onclick = () => openExample(b.dataset.t)));
         statsEl.querySelectorAll(".drill-play").forEach((b) => (b.onclick = () => loadDrill(b.dataset.t)));
+        const train = document.getElementById("trainThese");
+        if (train) train.onclick = () => { stopTraining(); openLibrary("practice"); window.scrollTo(0, 0); };
         const pick = document.getElementById("gamePick");
         if (pick) { pick.onchange = () => renderDeepDive(games[Number(pick.value)]); renderDeepDive(games[0]); }
         // The picker re-reads the whole panel for the game you chose — every section of the tab is
