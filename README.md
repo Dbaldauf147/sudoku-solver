@@ -568,10 +568,11 @@ order puzzles are graded by), with a column per difficulty: your average time pe
 move. The two taking the most of your time at each difficulty (average time multiplied
 by how often it comes up) are shaded. **Autopilot** moves are left out of it and of
 the charts below. These are plain averages, so long pauses count.
-Under that, the shaded techniques are **charted over time**, two per difficulty: a dot
-per game, a rolling average through them, and the averages of the older and newer half
-of the games that used it, which is where "12% faster than your early games" comes from.
-A technique needs six games before it's compared. The subject line names the one that has
+Under that come only the shaded techniques that are **getting slower**, by 5% or more:
+a dot per game, a rolling average through them, and the averages of the older and newer
+half of the games that used it, which is where "12% slower than your early games" comes
+from. Below each chart is **what the technique looks like**, the same example board the app
+shows. If none is slowing, the email says so. A technique needs six games before it's compared. The subject line names the one that has
 slowed the most or, if none has, the one that has improved the most. On a phone the charts stack. The plain-text version still
 spells everything out.
 
