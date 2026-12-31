@@ -122,8 +122,8 @@ if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
   try {
     process.chdir(ROOT);   // where the fonts are looked up from, as in the deployed function
     const { chartSVG, trendSVG, svgToPNG } = await import("../lib/digest-chart.js");
-    const pts = [{ v: 1, when: "Jan 1", recent: false }, { v: 2, when: "Jan 2", recent: true }];
-    for (const svg of [chartSVG(pts, "#f59e0b", String), trendSVG(pts, { before: 1, now: 2, color: "#dc2626", fmt: String })]) {
+    const pts = [{ v: 1, n: 1, when: "Jan 1" }, { v: 2, n: 1, when: "Jan 2" }];
+    for (const svg of [chartSVG(pts, "#f59e0b", String), trendSVG(pts, { early: 1, newer: 2, color: "#dc2626", fmt: String })]) {
       if (/NaN|undefined/.test(svg)) throw new Error("a chart came out with broken coordinates");
       if ((await svgToPNG(svg)).readUInt32BE(0) !== 0x89504e47) throw new Error("the renderer didn't return a PNG");
     }

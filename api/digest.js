@@ -1,4 +1,4 @@
-// The "what's slipping" email digest.
+// The weekly email digest.
 //
 //   GET  /api/digest                                  -> cron entry: mail every subscriber
 //   GET  /api/digest?status=1&profile=…               -> { subscribed, email }
@@ -235,7 +235,7 @@ export default async function handler(req, res) {
           // Nothing to say and nothing played — better to stay quiet than to send an empty week.
           if (!a.games) { results.push({ profile: sub.profile, skipped: "no games" }); continue; }
           const out = await send({ to: sub.email, ...(await renderDigest(a, { who: whoseGames(sub.profile, sub.name) })) });
-          results.push({ profile: sub.profile, sent: out.sent, reason: out.reason, findings: a.worse.length });
+          results.push({ profile: sub.profile, sent: out.sent, reason: out.reason });
         } catch (e) {
           results.push({ profile: sub.profile, error: e?.message || "failed" });
         }
