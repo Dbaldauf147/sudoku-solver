@@ -150,8 +150,8 @@ export default async function handler(req, res) {
       const { games, to, preview, confirmed, name } = req.body;
       const digest = await renderDigest(analyze(games), { who: whoseGames(cleanProfile(req.query.profile), name) });
       if (preview || !to) {
-        // A browser can't resolve cid: links, so the preview carries the same pictures inline.
-        const html = digest.attachments.reduce((h, c) => h.replace(`cid:${c.cid}`, `data:image/png;base64,${c.content.toString("base64")}`), digest.html);
+        // A browser can't resolve cid: links, so the preview carries the same pictures inline. One can be used twice.
+        const html = digest.attachments.reduce((h, c) => h.replaceAll(`"cid:${c.cid}"`, `"data:image/png;base64,${c.content.toString("base64")}"`), digest.html);
         return res.status(200).json({ subject: digest.subject, html, text: digest.text, configured: !!mailer().provider, sent: false });
       }
       if (!validEmail(to)) return res.status(400).json({ error: "That doesn't look like an email address." });

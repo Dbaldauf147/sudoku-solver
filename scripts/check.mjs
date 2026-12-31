@@ -140,6 +140,13 @@ if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
   if (!app || app !== mail) fail("index.html / lib/digest.js", "TECH_ORDER differs between the two, so the app and the email would list techniques in different orders.");
 }
 
+// ---- so are the worked examples, drawn as pictures in the email ----
+{
+  const examples = (text) => { const m = text.match(/const TECH_EXAMPLES = \{([\s\S]*?)\n *\};/); return m && m[1].replace(/\s+/g, " "); };
+  const app = examples(html);
+  if (!app || app !== examples(read("lib/tech-examples.js"))) fail("index.html / lib/tech-examples.js", "TECH_EXAMPLES differs between the two, so the email would teach a technique differently from the app.");
+}
+
 // ---- so is the autopilot rule, which decides the moves both of them leave out ----
 {
   const flat = (t) => t && t.split("\n").map((l) => l.trim()).join("\n");
