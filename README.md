@@ -501,6 +501,11 @@ a passphrase it used before.
 games into the one you're using. Games already there are left out, you pick from
 the rest, and the other profile keeps its own copy.
 
+**Delete**, in the same place, removes a profile on every device and cancels its
+weekly email, after saying which of its games the profile in use doesn't have.
+The one in use and Guest can't be deleted. Its id is closed like one that moved,
+and its data sits in the store under `trash:` keys for 30 days before expiring.
+
 - **`api/parse-sudoku-image.js`** — a Vercel serverless function that forwards
   the screenshot to Claude Vision and returns the parsed grid as a `9×9` array
   of numbers (`0` = empty).
@@ -785,6 +790,8 @@ Errors come back as `{ "error": "<message>" }` with a 4xx/5xx status.
 `POST /api/games?action=move` with `{ from, to }` (two profile ids) — moves a
 profile to a new passphrase. `409` if `to` already holds games, `410` if `from`
 has already moved somewhere else.
+
+`POST /api/games?action=delete` with `{ id }` — deletes a profile.
 
 `POST /api/digest` — the "what's slipping" digest.
 
