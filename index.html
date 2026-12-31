@@ -462,7 +462,8 @@
       .tech-avgs tr > * + * { border-left: 1px solid var(--line); width: 22%; }
       .tech-avgs tr:first-child > * { border-top: 0; white-space: nowrap; }
       .tech-avgs th[scope="row"] { text-align: left; font-weight: 400; }
-      .tech-avgs td .k { font-size: 0.72rem; white-space: nowrap; }
+      .avg-card .costly { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); font-weight: 700; }
+      .techs span.costly { padding: 1px 4px; }
       .avg-card .techs { margin-top: 14px; font-size: 0.82rem; }
       @media (max-width: 560px) { .avg-cols { grid-template-columns: 1fr; } }
       /* With-notes vs without, per difficulty. */
@@ -6789,13 +6790,16 @@
         "XYZ-wing", "W-wing", "Swordfish", "Jellyfish", "Simple colouring", "Remote pairs", "XY-chain"];
       const techRank = (t) => { const i = TECH_ORDER.indexOf(t); return i < 0 ? TECH_ORDER.length : i; };
       const TECH_UNRANKED = new Set(["Forced", "Advanced", "Other", "Mistake"]);
-      // How often a technique comes up, averaged over every game at that difficulty, including those it
-      // never appeared in. One that turns up once in fifty games says so rather than rounding to nothing.
-      const perGame = (n, games) => { const v = n / (games || 1); return `${v < 0.05 ? "<0.1" : v.toFixed(1)}/game`; };
-      function techAverages(moves, games) {
+      // The two that eat the most of your time: average multiplied by how often it comes up (markCostly
+      // in lib/digest.js), so a one-off that took ages doesn't beat what slows every game.
+      function markCostly(techs) {
+        const top = [...techs].sort((a, b) => b.total - a.total).slice(0, 2);
+        return techs.map((t) => ({ ...t, costly: top.includes(t) }));
+      }
+      function techAverages(moves) {
         const by = {};
         for (const m of moves) if (m.tech && !TECH_UNRANKED.has(m.tech)) (by[m.tech] ||= []).push(m.dt);
-        return Object.entries(by).map(([tech, dts]) => ({ tech, avg: mean(dts), often: perGame(dts.length, games) }))
+        return markCostly(Object.entries(by).map(([tech, dts]) => ({ tech, avg: mean(dts), total: mean(dts) * dts.length })))
           .sort((a, b) => techRank(a.tech) - techRank(b.tech) || a.tech.localeCompare(b.tech));
       }
       function avgTimesHTML(games, diffs) {
@@ -6806,8 +6810,7 @@
           const times = solved.map((g) => g.totalMs);
           const moves = games.filter((g) => g.difficulty === d).flatMap((g) => g.moves || []).filter((m) => typeof m.dt === "number");
           return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)), auto: !!zones[d],
-            techs: techAverages(games.filter((g) => g.difficulty === d).flatMap((g) => focusMoves(g, zones)).filter((m) => typeof m.dt === "number"),
-              games.filter((g) => g.difficulty === d && (g.moves || []).length).length) };
+            techs: techAverages(games.filter((g) => g.difficulty === d).flatMap((g) => focusMoves(g, zones)).filter((m) => typeof m.dt === "number")) };
         }).filter(Boolean);
         if (!rows.length) return "";
         return `<div class="card avg-card"><div class="avg-head"><b>Your averages</b> <span class="k">across every solved game</span></div>
@@ -6827,9 +6830,9 @@
         const names = [...new Set(rows.flatMap((r) => r.techs.map((t) => t.tech)))].sort((a, b) => techRank(a) - techRank(b) || a.localeCompare(b));
         if (!names.length) return "";
         const auto = rows.filter((r) => r.auto).map((r) => r.d), where = auto.length === rows.length ? "" : ` of ${auto.join(" and ")}`;
-        return `<div class="techs"><b>Average per move</b><br /><span class="k">Easiest technique to hardest.${auto.length ? ` Autopilot moves are left out${where}.` : ""}</span></div>
+        return `<div class="techs"><b>Average per move</b><br /><span class="k">Easiest technique to hardest.${auto.length ? ` Autopilot moves are left out${where}.` : ""} <span class="costly">Shaded</span>: the two taking the most of your time at each level, counting how often they come up.</span></div>
           <table class="tech-avgs"><tr><td></td>${rows.map((r) => `<th scope="col"><span style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">●</span> ${esc(r.d)}</th>`).join("")}</tr>
-          ${names.map((name) => `<tr><th scope="row">${esc(name)}</th>${cols.map((by) => { const t = by.get(name); return `<td>${t ? `<b>${fmtDt(t.avg)}</b> <span class="k">${esc(t.often)}</span>` : `<span class="k">–</span>`}</td>`; }).join("")}</tr>`).join("")}</table>`;
+          ${names.map((name) => `<tr><th scope="row">${esc(name)}</th>${cols.map((by) => { const t = by.get(name); return `<td${t?.costly ? ` class="costly"` : ""}>${t ? `<b>${fmtDt(t.avg)}</b>` : `<span class="k">–</span>`}</td>`; }).join("")}</tr>`).join("")}</table>`;
       }
 
 
