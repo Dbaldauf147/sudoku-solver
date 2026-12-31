@@ -555,7 +555,7 @@ The email opens with **your overall solve times**, Easy, Medium and Hard side by
 side: the average, the trend since your early games, and the app's own solve-time
 chart. **Your averages** in the app's Stats shows the same figures the same way. Each has a list below it of the **techniques** you've used at that
 difficulty, easiest to hardest (the order puzzles are graded by), with your
-average time per move and how many moves that covers. **Autopilot** moves are
+average time per move and how many times it comes up in an average game. **Autopilot** moves are
 left out of these lists and of the technique findings. These are plain averages,
 so long pauses count; the findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
 per game, a line through them, and the before and now levels being compared,
