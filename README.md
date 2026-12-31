@@ -223,6 +223,14 @@ answer.
       where you stall and what it costs. Tapping a difficulty in the legend
       hides it from both this chart and the per-move one.
 
+    **Autopilot** names the closing moves of each difficulty you can stop worrying
+    about: the longest run up to the finish (at least 15% of a game) where 85% of your
+    moves come in under three-quarters of your average move time, read from
+    your last 20 solves and needing at least 5. It's shaded on a game's
+    time-per-move chart and its moves are faded in the timeline, and the whole
+    stretch is left out of the takeaways and drill suggestions. A stall,
+    mistake or hinted move inside it isn't faded.
+
     **Finished** asks the same question the rate chart asks, but **per
     difficulty** — because "I never finish a Hard" is the useful version of
     that sentence, and a pooled rate hides it behind however many Easy games
