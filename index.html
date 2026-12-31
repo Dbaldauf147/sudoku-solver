@@ -457,10 +457,13 @@
       .avg-col .avg-big { font-size: 1.55rem; font-weight: 800; line-height: 1.25; }
       .avg-col .avg-big .k { font-size: 0.88rem; font-weight: 400; }
       .avg-col .avg-figs { margin-top: 5px; }
-      .avg-col table { width: 100%; border-collapse: collapse; margin-top: 5px; }
-      .avg-col td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-      .avg-col td:last-child { text-align: right; font-weight: 700; white-space: nowrap; padding-left: 8px; }
-      .avg-col .techs { margin-top: 10px; }
+      .tech-avgs { width: 100%; border-collapse: collapse; font-size: 0.82rem; line-height: 1.35; margin-top: 6px; }
+      .tech-avgs th, .tech-avgs td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: right; }
+      .tech-avgs tr > * + * { border-left: 1px solid var(--line); width: 22%; }
+      .tech-avgs tr:first-child > * { border-top: 0; white-space: nowrap; }
+      .tech-avgs th[scope="row"] { text-align: left; font-weight: 400; }
+      .tech-avgs td .k { font-size: 0.72rem; white-space: nowrap; }
+      .avg-card .techs { margin-top: 14px; font-size: 0.82rem; }
       @media (max-width: 560px) { .avg-cols { grid-template-columns: 1fr; } }
       /* With-notes vs without, per difficulty. */
       .notes-card .notes-head { margin-bottom: 7px; }
@@ -6784,15 +6787,16 @@
         "Naked triple", "Hidden triple", "Naked quad", "Hidden quad",
         "X-wing", "Skyscraper", "Two-string kite", "XY-wing",
         "XYZ-wing", "W-wing", "Swordfish", "Jellyfish", "Simple colouring", "Remote pairs", "XY-chain"];
+      const techRank = (t) => { const i = TECH_ORDER.indexOf(t); return i < 0 ? TECH_ORDER.length : i; };
       const TECH_UNRANKED = new Set(["Forced", "Advanced", "Other", "Mistake"]);
       // How often a technique comes up, averaged over every game at that difficulty, including those it
       // never appeared in. One that turns up once in fifty games says so rather than rounding to nothing.
       const perGame = (n, games) => { const v = n / (games || 1); return `${v < 0.05 ? "<0.1" : v.toFixed(1)}/game`; };
       function techAverages(moves, games) {
-        const by = {}, rank = (t) => { const i = TECH_ORDER.indexOf(t); return i < 0 ? TECH_ORDER.length : i; };
+        const by = {};
         for (const m of moves) if (m.tech && !TECH_UNRANKED.has(m.tech)) (by[m.tech] ||= []).push(m.dt);
         return Object.entries(by).map(([tech, dts]) => ({ tech, avg: mean(dts), often: perGame(dts.length, games) }))
-          .sort((a, b) => rank(a.tech) - rank(b.tech) || a.tech.localeCompare(b.tech));
+          .sort((a, b) => techRank(a.tech) - techRank(b.tech) || a.tech.localeCompare(b.tech));
       }
       function avgTimesHTML(games, diffs) {
         const zones = autopilotZones(games);
@@ -6812,10 +6816,20 @@
             <div class="avg-big">${fmtTime(r.avg)} <span class="k">avg</span></div>
             <div>${r.trend}</div>
             <div class="avg-figs k">${r.n} solve${r.n === 1 ? "" : "s"} · ${fmtTime(r.best)} best · ${fmtDt(r.perMove)} per move</div>
-            ${r.techs.length ? `<div class="k techs">Average per move${r.auto ? " outside autopilot" : ""}, easiest technique to hardest</div>
-            <table>${r.techs.map((t) => `<tr><td>${esc(t.tech)} <span class="k">${esc(t.often)}</span></td><td>${fmtDt(t.avg)}</td></tr>`).join("")}</table>` : ""}
           </div>`).join("")}</div>
+          ${techAvgTable(rows)}
         </div>`;
+      }
+      // One row per technique, so a line reads straight across the difficulties. techTable in
+      // lib/digest.js draws the same one in the email.
+      function techAvgTable(rows) {
+        const cols = rows.map((r) => new Map(r.techs.map((t) => [t.tech, t])));
+        const names = [...new Set(rows.flatMap((r) => r.techs.map((t) => t.tech)))].sort((a, b) => techRank(a) - techRank(b) || a.localeCompare(b));
+        if (!names.length) return "";
+        const auto = rows.filter((r) => r.auto).map((r) => r.d), where = auto.length === rows.length ? "" : ` of ${auto.join(" and ")}`;
+        return `<div class="techs"><b>Average per move</b><br /><span class="k">Easiest technique to hardest.${auto.length ? ` Autopilot moves are left out${where}.` : ""}</span></div>
+          <table class="tech-avgs"><tr><td></td>${rows.map((r) => `<th scope="col"><span style="color:${DIFF_COLORS[r.d] || "var(--accent)"}">●</span> ${esc(r.d)}</th>`).join("")}</tr>
+          ${names.map((name) => `<tr><th scope="row">${esc(name)}</th>${cols.map((by) => { const t = by.get(name); return `<td>${t ? `<b>${fmtDt(t.avg)}</b> <span class="k">${esc(t.often)}</span>` : `<span class="k">–</span>`}</td>`; }).join("")}</tr>`).join("")}</table>`;
       }
 
 
