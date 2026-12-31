@@ -556,7 +556,8 @@ side: the average, the trend since your early games, and the app's own solve-tim
 chart. **Your averages** in the app's Stats shows the same figures the same way.
 Below them, one table lists the **techniques** you've used, easiest to hardest (the
 order puzzles are graded by), with a column per difficulty: your average time per
-move and how many times it comes up in an average game. **Autopilot** moves are left out of it and of
+move. The two taking the most of your time at each difficulty (average time multiplied
+by how often it comes up) are shaded. **Autopilot** moves are left out of it and of
 the technique findings. These are plain averages, so long pauses count; the
 findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
 per game, a line through them, and the before and now levels being compared,
