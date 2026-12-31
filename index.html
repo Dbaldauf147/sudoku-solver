@@ -285,6 +285,12 @@
          trip both, and the sharper red wins the colour by coming last. */
       .move.over .meta { color: var(--warn); font-weight: 600; }
       .move.slow .meta { color: var(--bad); font-weight: 600; }
+      /* Autopilot: the reliably quick stretch, dimmed so the moves worth your attention stand out. */
+      .move.auto { opacity: 0.45; }
+      .auto-bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin: 10px 0 3px; border-bottom: 1px solid var(--line); }
+      .auto-bars > i { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; }
+      .auto-bars > i.auto { opacity: 0.28; }
+      .auto-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-bottom: 8px; }
       /* The time/technique chip opens that move's proof. Styled as text, not a button, so the timeline
          still reads as a timeline — the dotted underline is the only hint that it's tappable. */
       .move .mv-open { background: none; border: 0; padding: 0; font: inherit; font-size: 0.88rem; text-align: right;
@@ -6168,7 +6174,8 @@
         const drillable = new Set(TRAINER_TECHS);
         const missed = {};
         for (const g of games) for (const [t, c] of Object.entries(g.missed || {})) { const k = drillKey(t); if (drillable.has(k)) missed[k] = (missed[k] || 0) + c; }
-        const correct = games.flatMap((g) => (g.moves || []).filter((m) => m.correct));
+        const zones = autopilotZones(games);   // the reliably quick stretch is no guide to what needs work
+        const correct = games.flatMap((g) => focusMoves(g, zones).filter((m) => m.correct));
         const overall = median(correct.map((m) => m.dt));
         const byTech = {};
         for (const m of correct) { const k = drillKey(m.tech); if (drillable.has(k)) (byTech[k] ||= []).push(m.dt); }
@@ -6507,6 +6514,117 @@
         </div>`;
       }
 
+      // ---- autopilot: the stretch of a game that's reliably quick ----
+      // Every difficulty tends to have a run (usually the endgame) where the moves come fast and come
+      // fast every time. There's nothing to train there, so it's found, named, and kept out of the
+      // advice. One rule covers both "quick" and "consistent": at least AUTO_SHARE of the moves in the
+      // stretch must land under AUTO_FACTOR of your average move at that difficulty. A stretch that's
+      // quick on average but stalls now and then fails it, and so does one that's merely steady.
+      const AUTO_SLICES = 20, AUTO_MIN_GAMES = 5, AUTO_RECENT = 20, AUTO_MIN_SLICES = 3;
+      const AUTO_FACTOR = 0.75, AUTO_SHARE = 0.85, AUTO_SLICE_SHARE = 0.75;
+      // Which slice of its game move i falls in. A game still in progress (or given up on) is measured
+      // against the cells the puzzle asked for, so its latest move doesn't read as the endgame.
+      function autoSlice(g, i) {
+        const len = Math.max((g.moves || []).length, puzzleCells(g));
+        return Math.min(AUTO_SLICES - 1, Math.floor((i / len) * AUTO_SLICES));
+      }
+      // A mistake or a move read off a hint is never autopilot, however fast it went in.
+      const autoQuick = (m, bar) => typeof m.dt === "number" && m.dt <= bar && m.correct !== false && !m.hinted;
+      // Read from your recent solves only, so the stretch follows you as you get quicker. Returns
+      // { games, slices, zone }, where zone is null when nothing qualifies (or it's too early to say).
+      function autopilotFor(games, diff) {
+        const gs = games.filter((g) => g.solved && !g.live && g.difficulty === diff && (g.moves || []).length >= AUTO_SLICES)
+          .sort((a, b) => b.startedAt - a.startedAt).slice(0, AUTO_RECENT);
+        const slices = Array.from({ length: AUTO_SLICES }, () => ({ dts: [], quick: 0 }));
+        const out = { games: gs.length, slices, zone: null };
+        if (gs.length < AUTO_MIN_GAMES) return out;
+        const dts = gs.flatMap((g) => g.moves.map((m) => m.dt)).filter((v) => typeof v === "number").sort((a, b) => a - b);
+        if (!dts.length) return out;
+        // Capped at the 95th percentile, so one phone call can't raise the average and make everything look quick.
+        const cap = dts[Math.floor((dts.length - 1) * 0.95)];
+        const bar = mean(dts.map((v) => Math.min(v, cap))) * AUTO_FACTOR;
+        for (const g of gs) g.moves.forEach((m, i) => {
+          if (typeof m.dt !== "number") return;
+          const s = slices[autoSlice(g, i)];
+          s.dts.push(m.dt);
+          if (autoQuick(m, bar)) s.quick++;
+        });
+        // The longest unbroken run that passes; between equals, the more consistent one.
+        let best = null;
+        for (let a = 0; a < AUTO_SLICES; a++) {
+          let n = 0, quick = 0;
+          for (let b = a; b < AUTO_SLICES; b++) {
+            const s = slices[b];
+            if (!s.dts.length || s.quick / s.dts.length < AUTO_SLICE_SHARE) break;
+            n += s.dts.length; quick += s.quick;
+            const share = quick / n, len = b - a + 1;
+            if (len < AUTO_MIN_SLICES || share < AUTO_SHARE) continue;
+            if (!best || len > best.len || (len === best.len && share > best.share)) best = { a, b, len, n, share };
+          }
+        }
+        if (!best) return out;
+        const zoneDts = slices.slice(best.a, best.b + 1).flatMap((s) => s.dts);
+        const sum = (v) => v.reduce((x, y) => x + y, 0);
+        out.zone = {
+          a: best.a, b: best.b, bar, share: best.share, typical: median(zoneDts),
+          from: best.a / AUTO_SLICES, to: (best.b + 1) / AUTO_SLICES,
+          perGame: Math.round(best.n / gs.length),
+          moveShare: best.n / dts.length, timeShare: sum(zoneDts) / (sum(dts) || 1),
+        };
+        return out;
+      }
+      // { Easy: zone, … } for the difficulties that have one.
+      function autopilotZones(games) {
+        const z = {};
+        for (const d of DIFFICULTIES) { const { zone } = autopilotFor(games, d); if (zone) z[d] = zone; }
+        return z;
+      }
+      function inAutopilot(g, i, zones) {
+        const z = zones[g.difficulty];
+        if (!z) return false;
+        const s = autoSlice(g, i);
+        return s >= z.a && s <= z.b;
+      }
+      // The moves worth judging you on. The whole stretch goes, stalls included: keeping only its slow
+      // moves would make the easy techniques that live there look like your slowest ones.
+      function focusMoves(g, zones) { return (g.moves || []).filter((m, i) => !inAutopilot(g, i, zones)); }
+      // A single move you can skip over: inside the stretch and actually quick. A stall in there isn't
+      // autopilot, so it keeps its place in the timeline.
+      function isAutopilotMove(g, i, zones) { return inAutopilot(g, i, zones) && autoQuick(g.moves[i], zones[g.difficulty].bar); }
+      function autopilotWhere(z) {
+        const f = Math.round(z.from * 100), t = Math.round(z.to * 100);
+        return z.b === AUTO_SLICES - 1 ? `the last ${100 - f}%` : z.a === 0 ? `the first ${t}%` : `${f}–${t}% in`;
+      }
+      function autopilotHTML(games, diffs) {
+        let html = "";
+        for (const d of diffs) {
+          const { games: n, slices, zone: z } = autopilotFor(games, d);
+          if (!n) continue;
+          const color = DIFF_COLORS[d] || "var(--accent)";
+          const head = `<b style="color:${color}">${esc(d)}</b> · `;
+          if (n < AUTO_MIN_GAMES) {
+            const need = AUTO_MIN_GAMES - n;
+            html += `<div class="card">${head}<span class="k">${need} more solved game${need === 1 ? "" : "s"} and your autopilot stretch can be read.</span></div>`;
+            continue;
+          }
+          const meds = slices.map((s) => median(s.dts)), top = Math.max(...meds, 1);
+          const bars = meds.map((v, i) => {
+            const auto = z && i >= z.a && i <= z.b;
+            return `<i class="${auto ? "auto" : ""}" style="height:${Math.max(4, Math.round((v / top) * 100))}%;background:${color}" title="${esc(`${i * 5}–${i * 5 + 5}% in · typically ${fmtDt(v)}${auto ? " · autopilot" : ""}`)}"></i>`;
+          }).join("");
+          const text = z
+            ? `${head}autopilot is <b>${autopilotWhere(z)}</b>, about ${z.perGame} moves a game`
+            : `${head}no autopilot stretch yet`;
+          const detail = z
+            ? `Typically ${fmtDt(z.typical)} a move there, and ${Math.round(z.share * 100)}% come in under ${fmtDt(z.bar)}. It's ${Math.round(z.moveShare * 100)}% of your moves but ${Math.round(z.timeShare * 100)}% of your time. <b>Ignore it and work on the rest.</b>`
+            : `No part of your last ${n} solves is quick every time, so the whole game is still worth your attention.`;
+          html += `<div class="card" data-auto="${esc(d)}">${text}<div class="auto-bars">${bars}</div><div class="auto-axis"><span>start</span><span>finish</span></div><span class="k">${detail}</span></div>`;
+        }
+        if (!html) return "";
+        return `<h3>Autopilot</h3>${html}
+          <p class="hintline">Autopilot is the stretch of a game where your moves are quick every time, read from your last ${AUTO_RECENT} solves at each difficulty. Bars are your typical time per move; the faded ones are autopilot. Those moves are left out of your takeaways and drill suggestions.</p>`;
+      }
+
       // ---- one game's time per move, against the difficulty's average at each move ----
       // The "This game" counterpart of the chart above: this game's own pause before every move,
       // with your other games of the same difficulty averaged at each move position beneath it, so
@@ -6551,6 +6669,15 @@
           else if (p.m.correct === false) marks += `<circle cx="${x}" cy="${y}" r="3" fill="var(--bad)">${tip}</circle>`;
           else marks += `<circle cx="${x}" cy="${y}" r="6" fill="transparent">${tip}</circle>`;
         }
+        // The autopilot stretch, shaded behind the lines: whatever happens in there can be ignored.
+        const zones = autopilotZones(games);
+        const autoXs = (g.moves || []).map((m, i) => i + 1).filter((x) => inAutopilot(g, x - 1, zones));
+        let band = "";
+        if (autoXs.length) {
+          const x0 = Math.max(padL, sx(autoXs[0] - 0.5)), x1 = Math.min(W - padR, sx(autoXs[autoXs.length - 1] + 0.5));
+          band = `<rect class="auto-band" x="${x0.toFixed(1)}" y="${padT}" width="${(x1 - x0).toFixed(1)}" height="${plotH}" fill="var(--muted)" fill-opacity="0.16"></rect>`
+            + (x1 - x0 > 46 ? `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${padT + 10}" text-anchor="middle" font-size="9" fill="var(--muted)" ${HALO}>autopilot</text>` : "");
+        }
         const avgMs = mean(pts.map((p) => p.v));
         const legend = `<div class="chart-legend">
             <span class="lg"><span class="lgdot" style="background:${color}"></span>This game <span class="k">avg ${esc(fmtDt(avgMs))}</span></span>
@@ -6560,9 +6687,9 @@
           ? `The pause before each move this game, against your average at that move across your other ${esc(d)} games (dashed). Red dots are mistakes; arrows at the top ran off the scale — hover or long-press for the time.`
           : `The pause before each move this game. Finish another ${esc(d || "game of this difficulty")} and your average at each move will chart alongside it.`;
         return `<h3>Time per move</h3><div class="card">
-          <svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Time per move this game${avgPts.length ? `, with your ${esc(d)} average at each move` : ""}.">${grid}${avgLine}${line}${marks}${xaxis}</svg>
+          <svg viewBox="0 0 ${W} ${H}" class="pace-chart" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Time per move this game${avgPts.length ? `, with your ${esc(d)} average at each move` : ""}.">${band}${grid}${avgLine}${line}${marks}${xaxis}</svg>
           ${legend}
-          <span class="k">${note}</span>
+          <span class="k">${note}${band ? " The shaded stretch is your autopilot: reliably quick, so nothing to work on there." : ""}</span>
         </div>`;
       }
 
@@ -7968,8 +8095,10 @@
         }
 
         // ----- takeaway (slowest technique this game) -----
-        // techRows is sorted slowest-median first, so its head is genuinely where this game's time went.
-        const focus = techRows[0];
+        // Slowest median first, from the moves outside your autopilot stretch.
+        const focusBy = {};
+        for (const m of focusMoves(g, autopilotZones(games))) if (m.tech !== "Mistake") (focusBy[m.tech] ||= []).push(m.dt);
+        const focus = Object.entries(focusBy).map(([t, dts]) => ({ t, count: dts.length, med: median(dts) })).sort((a, b) => b.med - a.med)[0];
         let takeaway = "";
         if (focus) {
           const timeWord = focus.count > 1 ? `typically ${fmtDt(focus.med)}` : fmtDt(focus.med);
@@ -8080,7 +8209,12 @@
         for (const g of games) for (const [t, c] of Object.entries(g.hintsBy || {})) hintsByAll[t] = (hintsByAll[t] || 0) + c;
         let techTable = techTableHTML(techRows, mistakes, hintsByAll)
           + `<p class="hintline">Hints = the times you asked for a hint that this technique answered, across every game. Tap a technique to see a visual example and the games where it was logged.</p>`;
-        const focus = techRows.filter((r) => r.count >= 3 && r.t !== "Other" && r.t !== "Advanced" && r.t !== "Forced")[0];
+        // The slowest technique is picked from outside your autopilot stretch.
+        const zones = autopilotZones(games), focusBy = {};
+        for (const g of games) for (const m of focusMoves(g, zones)) (focusBy[m.tech] ||= []).push(m.dt);
+        const focus = Object.entries(focusBy)
+          .filter(([t, dts]) => dts.length >= 3 && !["Mistake", "Other", "Advanced", "Forced"].includes(t))
+          .map(([t, dts]) => ({ t, med: median(dts) })).sort((a, b) => b.med - a.med)[0];
 
         // techniques to practice — hints taken + easier steps missed, summed across every game
         const missedAll = {};
@@ -8137,6 +8271,7 @@
               <button class="ctog" data-mode="clusters">Slow-down clusters</button>
             </div>
             <div id="timeChartBox"></div>
+            ${autopilotHTML(games, diffs)}
             <h3>When you play</h3>${timeOfDayHTML(games, diffs)}`,
           techniques: `
             <h3>Where you spend time</h3>${techTable}
@@ -8230,6 +8365,8 @@
         const slow = Math.max(maxDt * 0.6, median(moves.map((m) => m.dt)) * 2.5);
         const pace = paceFor(g);   // 0 when no target is set for this difficulty
         const overIdx = pace ? moves.map((m, i) => i).filter((i) => moves[i].dt > pace) : [];
+        const zones = autopilotZones(lsGet(STATS_KEY));
+        const autoSet = new Set(moves.map((m, i) => i).filter((i) => isAutopilotMove(g, i, zones)));
         const statusWord = g.live ? "in progress" : (g.solved ? "solved" : "revealed");
         const canSel = selectable && canRetime(g);
         let html = includeSummary ? `<div class="card">${moves.length} moves · ${fmtTime(g.totalMs)} total · ${errorsIn(g)} error${errorsIn(g) === 1 ? "" : "s"} · ${statusWord}</div>` : "";
@@ -8248,7 +8385,7 @@
         // A demanding target can put most of a game over pace, so only the worst handful are pre-ticked —
         // the "Over target" button still selects every one of them.
         const PRESEL_MAX = 10;
-        const overPre = [...overIdx].sort((a, b) => moves[b].dt - moves[a].dt).slice(0, PRESEL_MAX).sort((a, b) => a - b);
+        const overPre = overIdx.filter((i) => !autoSet.has(i)).sort((a, b) => moves[b].dt - moves[a].dt).slice(0, PRESEL_MAX).sort((a, b) => a - b);
         if (canSel) {
           html += `<div class="rt-toolbar">
             <span class="k">${overIdx.length > PRESEL_MAX ? `Your ${PRESEL_MAX} worst over-target moves are pre-selected` : overIdx.length ? "Your over-target moves are pre-selected" : "Your slowest moves are pre-selected"} — adjust the picks, then race yourself.</span>
@@ -8272,7 +8409,7 @@
           const color = TECH_COLORS[m.tech] || "#94a3b8";
           const w = Math.round((m.dt / maxDt) * 100);
           const isOver = overSet.has(i), isSlow = m.dt >= slow;
-          html += `<div class="move ${m.correct ? "" : "bad"} ${isOver ? "over" : ""} ${isSlow ? "slow" : ""}${preSel.has(i) ? " picked" : ""}" data-i="${i}">
+          html += `<div class="move ${m.correct ? "" : "bad"} ${isOver ? "over" : ""} ${isSlow ? "slow" : ""}${autoSet.has(i) ? " auto" : ""}${preSel.has(i) ? " picked" : ""}" data-i="${i}">
             <span class="meta">${canSel ? `<input type="checkbox" class="rt-check" data-i="${i}"${preSel.has(i) ? " checked" : ""} aria-label="Select move ${i + 1}">` : ""}${i + 1}</span>
             <span class="cellref">${m.correct ? "" : "✗"}${loc(m.r, m.c)}=${m.n}</span>
             <span><span class="bar" style="width:${w}%;background:${color}"></span></span>
@@ -8280,6 +8417,7 @@
           </div>`;
         });
         html += `</div>`;
+        if (autoSet.size) html += `<p class="rt-note"><b>${autoSet.size}</b> faded move${autoSet.size === 1 ? " is" : "s are"} on <b>autopilot</b>: quick, in the stretch of ${esc(g.difficulty)} where you're always quick. Skip them.</p>`;
         const hold = `Tap a move's time to see the board as it stood, the candidates its proof crosses out in red, and why it counts as its technique — or press and hold anywhere on the row.`;
         const hinted = moves.some((m) => m.hinted) ? "💡 placed from a hint · " : "";
         if (pace) html += `<p class="rt-note">${hinted}⏱ over your target pace · ⏳ slowest of this game. ${hold}</p>`;
