@@ -6247,11 +6247,11 @@
         if (pct >= 5) return `<span class="trend up" ${tip}>▲ ${pct}% slower than your early games</span>`;
         return `<span class="trend flat" ${tip}>steady since your early games</span>`;
       }
-      function techGameSeries(chron, tech) {
+      function techGameSeries(chron, tech, zones) {
         // one point per game that used the technique: the median time between choices for that technique
         const pts = [];
         for (const g of chron) {
-          const dts = g.moves.filter((m) => m.tech === tech).map((m) => m.dt);
+          const dts = focusMoves(g, zones).filter((m) => m.tech === tech).map((m) => m.dt);
           if (dts.length) {
             const med = median(dts), when = new Date(g.startedAt);
             pts.push({
@@ -6522,7 +6522,8 @@
 
       // ---- autopilot: the closing moves that are reliably quick ----
       // Every difficulty tends to have an endgame where the moves come fast and come fast every time. There's nothing to train there, so it's found, named, and kept out of the
-      // advice. One rule covers both "quick" and "consistent": at least AUTO_SHARE of the moves in the
+      // advice. The weekly email carries its own copy of this rule (lib/digest.js), and the build checks
+      // the two match. One rule covers both "quick" and "consistent": at least AUTO_SHARE of the moves in the
       // stretch must land under AUTO_FACTOR of your average move at that difficulty. A stretch that's
       // quick on average but stalls now and then fails it, and so does one that's merely steady.
       const AUTO_SLICES = 20, AUTO_MIN_GAMES = 5, AUTO_RECENT = 20, AUTO_MIN_SLICES = 3;
@@ -6589,6 +6590,7 @@
       // A single move you can skip over: inside the stretch and actually quick. A stall in there isn't
       // autopilot, so it keeps its place in the timeline.
       function isAutopilotMove(g, i, zones) { return inAutopilot(g, i, zones) && autoQuick(g.moves[i], zones[g.difficulty].bar); }
+      // ---- end of the autopilot rule ----
       function autopilotHTML(games, diffs) {
         let html = "";
         for (const d of diffs) {
@@ -6790,12 +6792,14 @@
           .sort((a, b) => rank(a.tech) - rank(b.tech) || a.tech.localeCompare(b.tech));
       }
       function avgTimesHTML(games, diffs) {
+        const zones = autopilotZones(games);
         const rows = diffs.map((d) => {
           const solved = games.filter((g) => g.solved && g.difficulty === d).sort((a, b) => a.startedAt - b.startedAt);
           if (!solved.length) return null;
           const times = solved.map((g) => g.totalMs);
           const moves = games.filter((g) => g.difficulty === d).flatMap((g) => g.moves || []).filter((m) => typeof m.dt === "number");
-          return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)), techs: techAverages(moves) };
+          return { d, n: times.length, avg: mean(times), trend: times.length < 2 ? "" : trendNote(times), best: Math.min(...times), perMove: mean(moves.map((m) => m.dt)), auto: !!zones[d],
+            techs: techAverages(games.filter((g) => g.difficulty === d).flatMap((g) => focusMoves(g, zones)).filter((m) => typeof m.dt === "number")) };
         }).filter(Boolean);
         if (!rows.length) return "";
         return `<div class="card avg-card"><div class="avg-head"><b>Your averages</b> <span class="k">across every solved game</span></div>
@@ -6804,7 +6808,7 @@
             <div class="avg-big">${fmtTime(r.avg)} <span class="k">avg</span></div>
             <div>${r.trend}</div>
             <div class="avg-figs k">${r.n} solve${r.n === 1 ? "" : "s"} · ${fmtTime(r.best)} best · ${fmtDt(r.perMove)} per move</div>
-            ${r.techs.length ? `<div class="k techs">Average per move, easiest technique to hardest</div>
+            ${r.techs.length ? `<div class="k techs">Average per move${r.auto ? " outside autopilot" : ""}, easiest technique to hardest</div>
             <table>${r.techs.map((t) => `<tr><td>${esc(t.tech)} <span class="k">×${t.n}</span></td><td>${fmtDt(t.avg)}</td></tr>`).join("")}</table>` : ""}
           </div>`).join("")}</div>
         </div>`;
@@ -7392,9 +7396,9 @@
       // using the technique — as moves per game, dated, with every game listed underneath.
       function openTechTrend(tech) {
         const chron = lsGet(STATS_KEY).slice().sort((a, b) => a.startedAt - b.startedAt);
-        const rows = [];
+        const rows = [], zones = autopilotZones(chron);   // the same moves the card you tapped was drawn from
         for (const g of chron) {
-          const dts = (g.moves || []).filter((m) => m.tech === tech).map((m) => m.dt);
+          const dts = focusMoves(g, zones).filter((m) => m.tech === tech).map((m) => m.dt);
           if (dts.length) rows.push({ g, n: dts.length, med: median(dts), when: new Date(g.startedAt) });
         }
         const color = TECH_COLORS[tech] || "#94a3b8";
@@ -7411,7 +7415,7 @@
           : "";
         const total = rows.reduce((a, r) => a + r.n, 0);
         document.getElementById("ttSummary").innerHTML = rows.length
-          ? `<b>${total}</b> move${total === 1 ? "" : "s"} across <b>${rows.length}</b> game${rows.length === 1 ? "" : "s"} · <b>${fmtN(total / rows.length)}</b> per game on average`
+          ? `<b>${total}</b> move${total === 1 ? "" : "s"} across <b>${rows.length}</b> game${rows.length === 1 ? "" : "s"} · <b>${fmtN(total / rows.length)}</b> per game on average${Object.keys(zones).length ? ", autopilot left out" : ""}`
           : "Not logged in any game yet.";
         const fmtDate = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
         document.getElementById("ttList").innerHTML = rows.slice().reverse().map((r) =>
@@ -8240,9 +8244,12 @@
 
         // technique time over time — a full chart for every technique you've used: one point per game
         // that used it (your median time per choice for that technique in that game), oldest → newest.
-        const techNames = [...new Set(allMoves.map((m) => m.tech))].filter((t) => t !== "Mistake");
+        // Autopilot moves are left out: they're quick whatever the technique, so a trend would mostly
+        // be tracking how many of them a game happened to have.
+        const trendMoves = games.flatMap((g) => focusMoves(g, zones));
+        const techNames = [...new Set(trendMoves.map((m) => m.tech))].filter((t) => t !== "Mistake");
         const techTrendRows = techNames
-          .map((t) => ({ t, pts: techGameSeries(chron, t), total: allMoves.filter((m) => m.tech === t).length }))
+          .map((t) => ({ t, pts: techGameSeries(chron, t, zones), total: trendMoves.filter((m) => m.tech === t).length }))
           .filter((r) => r.pts.length)
           .sort((a, b) => b.total - a.total);
         let techTrend = "";
@@ -8289,7 +8296,7 @@
             <p class="sub" style="margin:8px 0 0">Typical = median time between your choices, so a long pause stands out without one outlier skewing it.</p>
             ${overTargetAllHTML(games)}
             ${practicePane}
-            <h3>Technique time over time</h3>${techTrend}`,
+            <h3>Technique time over time</h3>${Object.keys(zones).length ? `<p class="hintline">Autopilot moves are left out.</p>` : ""}${techTrend}`,
           deep: `
             <h3>Deep dive — a single game</h3>
             <select id="gamePick" style="width:100%;margin-bottom:10px">${opts}</select>

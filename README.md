@@ -228,7 +228,8 @@ answer.
     moves come in under three-quarters of your average move time, read from
     your last 20 solves and needing at least 5. It's shaded on a game's
     time-per-move chart and its moves are faded in the timeline, and the whole
-    stretch is left out of the takeaways and drill suggestions. A stall,
+    stretch is left out of the takeaways, drill suggestions, technique trends and
+    per-technique averages, in the app and in the weekly email. A stall,
     mistake or hinted move inside it isn't faded.
 
     **Finished** asks the same question the rate chart asks, but **per
@@ -554,7 +555,8 @@ The email opens with **your overall solve times**, Easy, Medium and Hard side by
 side: the average, the trend since your early games, and the app's own solve-time
 chart. **Your averages** in the app's Stats shows the same figures the same way. Each has a list below it of the **techniques** you've used at that
 difficulty, easiest to hardest (the order puzzles are graded by), with your
-average time per move and how many moves that covers. These are plain averages,
+average time per move and how many moves that covers. **Autopilot** moves are
+left out of these lists and of the technique findings. These are plain averages,
 so long pauses count; the findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
 per game, a line through them, and the before and now levels being compared,
 with the recent games shaded. On a phone the charts stack. The plain-text version still

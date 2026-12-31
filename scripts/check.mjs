@@ -140,6 +140,17 @@ if (existsSync(join(ROOT, "node_modules")) || process.env.VERCEL) {
   if (!app || app !== mail) fail("index.html / lib/digest.js", "TECH_ORDER differs between the two, so the app and the email would list techniques in different orders.");
 }
 
+// ---- so is the autopilot rule, which decides the moves both of them leave out ----
+{
+  const flat = (t) => t && t.split("\n").map((l) => l.trim()).join("\n");
+  const rule = (t) => flat(t.match(/\/\/ ---- autopilot: [\s\S]*?(?=\/\/ ---- end of the autopilot rule)/)?.[0]);
+  const cells = (t) => flat(t.match(/^( *)function puzzleCells\([\s\S]*?\n\1\}/m)?.[0]);
+  const mail = read("lib/digest.js");
+  for (const [name, of] of [["The autopilot rule", rule], ["puzzleCells", cells]]) {
+    if (!of(html) || of(html) !== of(mail)) fail("index.html / lib/digest.js", `${name} differs between the two, so the app and the email would leave out different moves.`);
+  }
+}
+
 // ---- report ----
 if (problems.length) {
   console.error(`\ncheck: ${problems.length} problem${problems.length === 1 ? "" : "s"} — not shipping this.\n`);
