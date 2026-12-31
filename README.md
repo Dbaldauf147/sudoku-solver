@@ -531,13 +531,11 @@ Browser ──(base64 image)──▶ /api/parse-sudoku-image ──▶ Claude V
    └──────────────── { grid: number[9][9] } ◀────────────────┘
 ```
 
-### Weekly "what's slipping" email (optional)
+### Weekly email (optional)
 
-⚙ → **Settings → Weekly email digest** turns on a Monday email that names the
-parts of your game that have **got worse** — the difficulties, techniques,
-stall patterns, mistake rates and hint counts where your recent games trail the
-ones before them. Improvements get a short closing list; the body is the
-slippage, because that's the part you wouldn't go looking for.
+⚙ → **Settings → Weekly email digest** turns on a Monday email that shows how long
+each difficulty takes you, how long each technique takes you, and whether the
+techniques eating the most of your time are getting quicker.
 
 Each profile has its own subscription, and the email says which one it is
 about. An address that looks like a typo of a big provider (`gmai.com`) is
@@ -546,10 +544,7 @@ mailed, and Settings says so.
 
 Every comparison is made **inside one difficulty**. Pooling them is the trap
 here: a fortnight of Hard puzzles would make every technique look like it had
-slowed down when all that changed was what you chose to play. A finding needs
-both a meaningful size and enough games either side of the comparison before it
-is reported, and one technique slipping across several difficulties is rolled up
-into a single row rather than three.
+slowed down when all that changed was what you chose to play.
 
 The email opens with **your overall solve times**, Easy, Medium and Hard side by
 side: the average, the trend since your early games, and the app's own solve-time
@@ -558,16 +553,18 @@ Below them, one table lists the **techniques** you've used, easiest to hardest (
 order puzzles are graded by), with a column per difficulty: your average time per
 move. The two taking the most of your time at each difficulty (average time multiplied
 by how often it comes up) are shaded. **Autopilot** moves are left out of it and of
-the technique findings. These are plain averages, so long pauses count; the
-findings compare medians. Under that, each finding is a **trendline** instead of a sentence: a dot
-per game, a line through them, and the before and now levels being compared,
-with the recent games shaded. On a phone the charts stack. The plain-text version still
+the charts below. These are plain averages, so long pauses count.
+Under that, the shaded techniques are **charted over time**, two per difficulty: a dot
+per game, a rolling average through them, and the averages of the older and newer half
+of the games that used it, which is where "12% faster than your early games" comes from.
+A technique needs six games before it's compared. The subject line names the one that has
+slowed the most or, if none has, the one that has improved the most. On a phone the charts stack. The plain-text version still
 spells everything out.
 
 The charts are drawn on the server as PNGs (`lib/digest-chart.js`) and embedded
 in the message. Mail clients throw `<svg>` away, and dark mode recolours
 everything in an email except its pictures. If the renderer can't load, the
-email still goes out, with each finding's sentence in place of its chart.
+email still goes out, with a sentence in place of each technique's chart.
 
 **Preview** shows the actual email — the HTML that lands in the inbox, rendered
 in an isolated frame, with a **Plain text** tab for the fallback some clients
@@ -731,7 +728,7 @@ a function under `api/`.
    or the weekly digest — both scheduled jobs authenticate with it.
    For the digest's own mail credentials — `GMAIL_USER` +
    `GMAIL_APP_PASSWORD`, or `RESEND_API_KEY` — see
-   [the digest section](#weekly-whats-slipping-email-optional).
+   [the digest section](#weekly-email-optional).
 3. Deploy:
 
    ```bash
@@ -813,7 +810,7 @@ has already moved somewhere else.
 
 `POST /api/games?action=delete` with `{ id }` — deletes a profile.
 
-`POST /api/digest` — the "what's slipping" digest.
+`POST /api/digest` — the weekly digest.
 
 ```jsonc
 // analyse the games you send and return the rendered email without sending it
