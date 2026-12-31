@@ -6290,7 +6290,7 @@
           trap: "Noticing one, leaving it for later, then having to find it again." },
         "Naked single": {
           focus: ["Check crowded gaps only. Find a row, column or box with two to four gaps, then pick the gap whose other two lines are busy as well.",
-            "Sweep the boxes once first. When that stops giving you digits, switch to crowded gaps straight away instead of sweeping again.",
+            "Sweep the boxes once first: for each digit, look for a box with only one place left for it. When that stops working, don't sweep again. Pick a gap in a nearly full row, column or box and ask what can go there.",
             "After you place a digit, recheck the gaps in its row, column and box. These tend to come in runs."],
           think: "“What is this row missing?” Say it's 2, 5 and 8. Cross off any you can see from the gap's column and box. One left: place it. Two left: move on at once.",
           trap: "Testing 1 to 9 in every empty cell. Starting from the missing digits is a far shorter list." },
@@ -6339,7 +6339,7 @@
         "Naked single": {
           focus: [
             { g: "418397625000146300763258004041503760306709400072864039605430000000670003137980046", u: ["r3"], v: ["c4", "b4"], put: { 31: 2 }, m: { 27: "89", 35: "28" }, cap: "The shaded row has three gaps. The green one's column and box are nearly full as well, and only 2 fits. The other two gaps could still go either way." },
-            { g: "001057006004612703670094201060748002002963870007125609430276000005489360006531020", u: ["r7"], put: { 71: 7 }, cap: "No digit has a single place left in any box here, so sweeping again finds nothing. The shaded row is crowded, and its green gap can only be 7." },
+            { g: "001057006004612703670094201060748002002963870007125609430276000005489360006531020", u: ["r7"], v: ["c8"], key: [26, 35], m: { 63: "127", 64: "12", 71: "127" }, cut: { 71: "12" }, p: { 71: "7" }, good: [71], cap: "Sweeping is stuck here: every digit still has two or more places in each box that needs it. So try the shaded row. It's missing 1, 2 and 7. The green gap's column already has a 1 and a 2, so that gap is 7." },
             { g: "400000327027940165051270849743629580268751934100384602004000200030402790002800450", v: ["r3", "c7", "b5"], just: 34, put: { 35: 1, 61: 1 }, cap: "Both green cells were down to 1 or 8. The outlined 8 has just gone in, so both are now 1." }],
           think: { g: "237450061814036700695001043100000430903640170540310000700124300320000004400000000", u: ["r4"], key: [64, 45], m: { 37: "258" }, cut: { 37: "25" }, p: { 37: "8" }, cap: "The row is missing 2, 5 and 8. There's a 2 in the gap's column and a 5 in its box, so it's 8." },
           trap: { g: "000906300000030090953000010097040100000062900300090400241600089869420501735819642", u: ["c6"], m: { 60: "123456789" }, cut: { 60: "134569" }, p: { 60: "7" }, cap: "Testing every digit is nine checks. The shaded column is only missing 2, 7 and 8, so three will do. The 7 is the one that fits." } },
