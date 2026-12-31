@@ -615,6 +615,24 @@
       .tr-card li { margin-bottom: 5px; }
       .tr-card p { margin: 0; }
       .tr-card ol + p { margin-top: 10px; }
+      .cp { margin: 10px 0 16px; }
+      .tr-card li > .cp { margin-left: -20px; }   /* the bullet's indent is width the board can use */
+      .cp .miniboard { margin: 0 auto 8px; max-width: 300px; grid-template-rows: repeat(9, minmax(0, 1fr)); }   /* even an empty row keeps its height */
+      .cp figcaption { max-width: 340px; margin: 0 auto; color: var(--muted); font-size: 0.86rem; line-height: 1.45; }
+      .cp .mcell { font-size: 1.05rem; min-width: 0; min-height: 0; }
+      .cp .mcell.m-target { color: #065f46; }
+      .cp .cp-dim { color: #a3abb8; font-weight: 500; }
+      .cp .cp-faint { background: #e6edfb; }
+      .cp .cp-may { background: #fde68a; }
+      .cp .cp-lit { background: var(--accent); color: #fff; }
+      .cp .cp-just { outline: 3px solid var(--accent); outline-offset: -3px; color: var(--accent); }
+      .cp .cp-x { color: var(--bad); font-weight: 600; }
+      .cp .cp-few { font-size: 0.72rem; letter-spacing: 0.01em; }
+      .cp .mpencil { font-size: 0.58rem; line-height: 1; padding: 2px; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
+      .cp .struck { color: var(--bad); text-decoration: line-through; font-weight: 500; }
+      .cp .picked { color: #065f46; font-size: 1.25em; font-weight: 800; }
+      .cp .mpencil .picked { font-size: 1.15em; }
+      .cp sup { position: absolute; top: 2px; right: 4px; font-size: 0.6rem; line-height: 1; }
       .tr-cost { color: var(--muted); font-size: 0.86rem; margin-top: 3px; }
       .tr-cost b { color: var(--text); }
       .tr-first { background: var(--sel); border-radius: 999px; padding: 1px 9px; font-size: 0.75rem; font-weight: 600; }
@@ -6305,6 +6323,88 @@
           think: "“Which digits are running out of room here?” Count places for a digit, not candidates in a cell.",
           trap: "Being put off by the extra candidates in the two cells. They're what hides the pair." },
       };
+      // A picture for each point above, in the same order. Every board is a real position, reached from
+      // a puzzle in the catalogue, so what the caption claims is true of the digits shown.
+      //   g: the 81 digits · u / v / bad: rows, columns and boxes shaded blue / faint / red ("r0", "c8", "b4")
+      //   k: a digit to light up everywhere · key: single cells to light up · just: the digit just placed
+      //   put: answers, in green · ord: the order they go in · x: gaps the digit can't use
+      //   m: candidates · cut: ones crossed out · p: ones picked out · may, hl, good: yellow and green cells
+      const COACH_PICS = {
+        "Full house": {
+          focus: [
+            { g: "001057006004612703670094251060748002012963870007125609430276000105489367706531020", u: ["r7"], just: 63, put: { 64: 2 }, cap: "The outlined 1 has just gone in. Its row now has one gap, so the 2 goes straight in after it." },
+            { g: "854231090631579842090040153916354278043007060080010430120403080478005320365000910", u: ["b6"], v: ["r6", "c0"], just: 54, put: { 56: 9 }, cap: "Only the shaded cells share a line or box with the outlined 1. A new last gap has to be in there, and here it's the 9." }],
+          think: { g: "800600591596001304000950806438569217267138459159247638370406085600700003900010762", u: ["c0"], put: { 18: 7 }, cap: "Count through the shaded column: 1 to 6 are there, and so are 8 and 9. The 7 isn't." },
+          trap: { g: "219873645635149000084060190050908014192754836840601050471090500568410020923086401", u: ["b0"], v: ["c0"], put: { 18: 7, 27: 3 }, ord: [18, 27], cap: "The box needs only its 7. Fill it now and the column drops to one gap too, the 3. Leave it and you put off both." } },
+        "Naked single": {
+          focus: [
+            { g: "418397625000146300763258004041503760306709400072864039605430000000670003137980046", u: ["r3"], v: ["c4", "b4"], put: { 31: 2 }, m: { 27: "89", 35: "28" }, cap: "The shaded row has three gaps. The green one's column and box are nearly full as well, and only 2 fits. The other two gaps could still go either way." },
+            { g: "001057006004612703670094201060748002002963870007125609430276000005489360006531020", u: ["r7"], put: { 71: 7 }, cap: "No digit has a single place left in any box here, so sweeping again finds nothing. The shaded row is crowded, and its green gap can only be 7." },
+            { g: "400000327027940165051270849743629580268751934100384602004000200030402790002800450", v: ["r3", "c7", "b5"], just: 34, put: { 35: 1, 61: 1 }, cap: "Both green cells were down to 1 or 8. The outlined 8 has just gone in, so both are now 1." }],
+          think: { g: "237450061814036700695001043100000430903640170540310000700124300320000004400000000", u: ["r4"], key: [64, 45], m: { 37: "258" }, cut: { 37: "25" }, p: { 37: "8" }, cap: "The row is missing 2, 5 and 8. There's a 2 in the gap's column and a 5 in its box, so it's 8." },
+          trap: { g: "000906300000030090953000010097040100000062900300090400241600089869420501735819642", u: ["c6"], m: { 60: "123456789" }, cut: { 60: "134569" }, p: { 60: "7" }, cap: "Testing every digit is nine checks. The shaded column is only missing 2, 7 and 8, so three will do. The 7 is the one that fits." } },
+        "Hidden single (box)": {
+          focus: [
+            { g: "703000100900400000500070009200000008037604000000057000000000270060005304070008000", k: 7, put: { 33: 7, 66: 7 }, cap: "There are six 7s on this board and no more than three of anything else. Sweeping the 7s first settles two cells." },
+            { g: "002064090000000720457000000009000002100043000070000010000008000500000960600090800", key: [5, 18], v: ["r0", "r2"], x: [6, 8, 24, 25, 26], put: { 17: 4 }, cap: "The left and middle boxes both have a 4, which rules out the two shaded rows. In the right-hand box that leaves the middle row, with one gap." },
+            { g: "004231090630000800090000003010050070043007000080010400000403080400000020065000900", k: 3, put: { 69: 3, 72: 3 }, ord: [72, 69], cap: "The first 3 goes in at the bottom left. It blocks the bottom row, which leaves one place for the second 3 in the bottom-right box." }],
+          think: { g: "075900000006070058080006000000705006001000900007020510000000030003004062708000009", u: ["b7"], k: 7, x: [57, 58, 66, 67, 75, 76, 77], put: { 59: 7 }, cap: "Every crossed gap in the shaded box has a 7 in its row or column. One gap is left." },
+          trap: { g: "040860070006574800708000456600208047087040062004607018173425689865090704400786000", u: ["b0"], m: { 0: "2359", 2: "129", 9: "239", 10: "1239", 19: "1239" }, p: { 0: "5" }, good: [0], cap: "Asking what each gap could be means working out all of these. Asking only where the 5 goes gives one answer: the green cell." } },
+        "Hidden single (row/column)": {
+          focus: [
+            { g: "001057006000612700670094001060708000002963800007105609430076000000009360006001020", u: ["r2"], k: 2, x: [20, 21, 25], may: { 6: "2" }, put: { 24: 2 }, cap: "In the top-right box the 2 could go in the green cell or the yellow one, so a box sweep skips it. In the shaded row only the green cell works." },
+            { g: "000000289029801030000932500602080490900604302004020768000000000000750000010000023", u: ["r1"], k: 5, bad: ["r6"], x: [13, 15, 17], put: { 9: 5 }, cap: "The blue row has four gaps, and the 5 fits only one of them. The red row is completely empty, so leave rows like that until last." },
+            { g: "000906300000030090953000016097040100000062900300090400241653789869427531735819642", u: ["r2"], m: { 21: "27", 22: "78", 23: "48", 24: "28" }, p: { 23: "4" }, good: [23], cap: "This row needs 2, 4, 7 and 8. The 2 and the 7 each fit two gaps and the 8 fits three. The 4 fits only one." }],
+          think: { g: "076008040000060070310005006000910060157486932869502000620001700091000620000629000", u: ["r8"], k: 7, x: [73, 74, 78, 79, 80], put: { 72: 7 }, cap: "Every crossed gap in the row has a 7 in its column or its box. One gap is left." },
+          trap: { g: "790085040500701000103409507279846315400007200300002074810500760630078050957000008", u: ["c1"], v: ["b0"], k: 4, x: [19, 37, 46], may: { 11: "4" }, put: { 10: 4 }, cap: "The top-left box allows two places for the 4, green and yellow. The shaded column allows only the green one." } },
+        "Pointing pair": {
+          focus: [
+            { g: "001040706400567000076010000010670003604123070307950060285791634163485927749236000", u: ["b3"], k: 8, may: { 27: "8", 29: "8" }, cap: "In the shaded box the 8 has only the two yellow places, and both are in the same row." },
+            { g: "001040706400567000076010000010670003604123070307950060285791634163485927749236000", u: ["r3"], k: 8, may: { 27: "8", 29: "8" }, m: { 32: "8", 33: "8", 34: "8" }, cut: { 32: "8", 33: "8", 34: "8" }, cap: "Same board. One of the yellow cells takes the 8, so it comes out of the rest of the row." },
+            { g: "001040706400567000076010000010670003604123070307950060285791634163485927749236000", u: ["b4"], k: 8, may: { 27: "8", 29: "8" }, m: { 32: "8" }, cut: { 32: "8" }, put: { 50: 8 }, cap: "The row runs through the middle box, which had two places for the 8. One has just gone, so the 8 goes in the green cell." }],
+          think: { g: "500004810040000000100000700000059007051037000067000030800740000000000350090020670", u: ["c8"], k: 4, may: { 71: "4", 80: "4" }, m: { 26: "4", 44: "4", 53: "4" }, cut: { 26: "4", 44: "4", 53: "4" }, cap: "One of the yellow cells is the 4. You don't need to know which to cross it off the rest of the column." },
+          trap: { g: "500004810040000000100000700000059007051037000067000030800740000000000350090020670", u: ["b2"], k: 4, may: { 71: "4", 80: "4" }, m: { 26: "4" }, cut: { 26: "4" }, put: { 25: 4 }, cap: "The bottom-right box isn't settled, but its two places rule out the crossed 4 above. That settles the top-right box." } },
+        "Naked pair": {
+          focus: [
+            { g: "000009851000080367508037924457006200681200000923074610002700000845900006000000002", u: ["r0"], m: { 0: "237", 1: "367", 2: "46", 3: "46", 4: "246" }, may: { 2: "46", 3: "46" }, cap: "Two gaps in the shaded row have the same two candidates, 4 and 6. That's the pair." },
+            { g: "000009851000080367508037924457006200681200000923074610002700000845900006000000002", u: ["r0"], m: { 0: "237", 1: "367", 2: "46", 3: "46", 4: "246" }, may: { 2: "46", 3: "46" }, cut: { 1: "6", 4: "46" }, p: { 4: "2" }, good: [4], cap: "Same board. With 4 and 6 cleared from the rest of the row, the green cell is down to 2." }],
+          think: { g: "009307840468129753370040029006972384003401070704030912037294060002015437040703290", u: ["b3"], m: { 27: "15", 28: "15", 36: "2589", 37: "2589", 46: "58" }, may: { 27: "15", 28: "15" }, cut: { 36: "5", 37: "5", 46: "5" }, cap: "One yellow cell is 1 and the other is 5. Either way round, no other cell in the box can be a 5." },
+          trap: { g: "019624803048391260326857009000080000801060030000709086007000508180576390405008600", u: ["c0"], m: { 0: "57", 9: "57", 27: "25679", 45: "25", 54: "269" }, may: { 0: "57", 9: "57" }, cut: { 27: "57", 45: "5" }, p: { 45: "2" }, good: [45], cap: "The pair in yellow doesn't place anything itself. The digit you get is the 2 further down the column, once its 5 is cleared." } },
+        "Hidden pair": {
+          focus: [
+            { g: "030580009008690501509000008105900803080005910900871005854026190090048650000059080", u: ["c3"], m: { 21: "12347", 39: "234", 57: "37", 66: "137", 75: "137" }, p: { 21: "24", 39: "24" }, hl: [21, 39], cap: "In the shaded column, 2 and 4 fit only in the two yellow cells. No other gap can take either." },
+            { g: "030580009008690501509000008105900803080005910900871005854026190090048650000059080", u: ["c3"], v: ["b4"], m: { 21: "12347", 39: "234", 57: "37", 66: "137", 75: "137" }, p: { 21: "24", 39: "24" }, hl: [21, 39], cut: { 21: "137", 39: "3" }, put: { 40: 3 }, cap: "Same board. Clear everything but 2 and 4 from the pair. The middle box loses a place for its 3, so the 3 goes in the green cell." }],
+          think: { g: "003057089007000000005061000020103706300720000071840320059070003736910002002500000", u: ["b1"], m: { 3: "24", 12: "234", 13: "389", 14: "2489", 21: "234" }, p: { 13: "89", 14: "89" }, hl: [13, 14], cap: "Count places in the shaded box. The 2 and the 4 fit four gaps each and the 3 fits three, but the 8 and the 9 fit only the two yellow ones." },
+          trap: { g: "000300800000100050070040009000972384003400000704030912007294060002015007040703200", u: ["b3"], m: { 27: "156", 28: "156", 29: "156", 36: "125689", 37: "125689", 46: "568" }, p: { 36: "29", 37: "29", 46: "8" }, hl: [36, 37], cut: { 36: "1568", 37: "1568" }, good: [46], cap: "Six candidates each doesn't look like a pair, but 2 and 9 fit nowhere else in the box. Clear the rest, and the green cell is the only place left for the 8." } },
+      };
+      function coachPic(e) {
+        const inUnit = (i, name) => { const r = Math.floor(i / 9), c = i % 9, n = Number(name[1]);
+          return name[0] === "r" ? r === n : name[0] === "c" ? c === n : Math.floor(r / 3) * 3 + Math.floor(c / 3) === n; };
+        const within = (i, names) => (names || []).some((n) => inUnit(i, n)), has = (a, i) => (a || []).includes(i);
+        const m = { ...e.m, ...e.may }, put = e.put || {}, cut = e.cut || {}, p = e.p || {};
+        const cells = [...e.g].map((ch, i) => {
+          const cls = ["mcell"], v = Number(ch), lit = v && (v === e.k || has(e.key, i));
+          if (put[i] || has(e.good, i)) cls.push("m-target");
+          else if ((e.may || {})[i] || has(e.hl, i)) cls.push("cp-may");
+          else if (within(i, e.bad)) cls.push("m-elim");
+          else if (lit) cls.push("cp-lit");
+          else if (within(i, e.u)) cls.push("m-focus");
+          else if (within(i, e.v)) cls.push("cp-faint");
+          if (i === e.just) cls.push("cp-just");
+          // Digits that play no part step back, unless they're in the unit being read.
+          if (v && !lit && i !== e.just && ((e.k || e.key) ? !(e.key && within(i, e.u)) : !within(i, e.u) && !within(i, e.v))) cls.push("cp-dim");
+          let inner = v || "";
+          if (put[i]) inner = put[i] + (e.ord ? `<sup>${e.ord.indexOf(i) + 1}</sup>` : "");
+          else if (has(e.x, i)) inner = '<span class="cp-x">×</span>';
+          else if (m[i]) {
+            const one = (n) => `<span class="${(cut[i] || "").includes(n) ? "struck" : (p[i] || "").includes(n) ? "picked" : ""}">${n}</span>`;
+            inner = m[i].length <= 3 ? `<span class="cp-few">${[...m[i]].map(one).join("")}</span>`
+              : `<span class="mpencil">${[..."123456789"].map((n) => (m[i].includes(n) ? one(n) : "<span></span>")).join("")}</span>`;
+          }
+          return `<div class="${cls.join(" ")}" data-row="${Math.floor(i / 9)}" data-col="${i % 9}">${inner}</div>`;
+        }).join("");
+        return `<figure class="cp"><div class="miniboard" aria-hidden="true">${cells}</div><figcaption>${esc(e.cap)}</figcaption></figure>`;
+      }
       // Each round: what's given, what you're asked for, and a fixed goal in ms where one makes sense.
       // The whole-board rounds have none: their goal is set from your own average in real games.
       const TRAIN_STEPS = {
@@ -6653,10 +6753,10 @@
         const plan = trainingPlan(lsGet(STATS_KEY)), own = plan.length > 0;
         const items = own ? plan : [HS_BOX, "Naked single", "Full house"].map((skill) => ({ skill, at: [] }));
         const cards = items.map((p, i) => {
-          const c = COACH[p.skill], steps = TRAIN_STEPS[p.skill], quick = p.at.length && p.at.every((x) => x.avg <= 5000);
+          const c = COACH[p.skill], pics = COACH_PICS[p.skill], steps = TRAIN_STEPS[p.skill], quick = p.at.length && p.at.every((x) => x.avg <= 5000);
           const where = p.at.map((x) => `${esc(x.d)} <b>${fmtDt(x.avg)}</b>`).join(" · ");
           const cost = !p.at.length ? "" : `<div class="tr-cost">${where} a move, about <b>${fmtTime(p.perGame)}</b> a game${p.at.length > 1 ? " at the most" : ""}.${quick ? " You're already quick at these. They add up because there are so many, so treat this as polish." : ""}</div>`;
-          const coach = c ? `<h4>What to focus on</h4><ul>${c.focus.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><h4>How to think about it</h4><p>${esc(c.think)}</p><h4>Habit to drop</h4><p>${esc(c.trap)}</p>`
+          const coach = c ? `<h4>What to focus on</h4><ul>${c.focus.map((f, k) => `<li>${esc(f)}${coachPic(pics.focus[k])}</li>`).join("")}</ul><h4>How to think about it</h4><p>${esc(c.think)}</p>${coachPic(pics.think)}<h4>Habit to drop</h4><p>${esc(c.trap)}</p>${coachPic(pics.trap)}`
             : `<p>${esc(TECH_INFO[p.skill] || TECH_TEXT[p.skill] || "")}</p>`;
           const nextStep = steps ? Math.max(0, steps.findIndex((s, k) => !trainLog(p.skill, k).some((x) => roundPassed(x, trainGoal(p.skill, k))))) : 0;
           const rounds = steps ? `<h4>Train it</h4>${steps.map((s, k) => {
