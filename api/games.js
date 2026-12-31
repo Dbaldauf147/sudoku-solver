@@ -10,7 +10,9 @@
 //
 //   POST /api/games?action=move  { from, to }   -> { ok: true }   (a profile's new passphrase)
 //
-// Once moved, a profile's old id answers 410 to everything.
+//   POST /api/games?action=delete  { id }      -> { ok: true }
+//
+// Once a profile is moved or deleted, its old id answers 410 to everything.
 //
 // The `active` collection holds the single in-progress game (a 0-or-1-element
 // array) so it can be resumed on any device; the rest are ordinary lists.
@@ -55,6 +57,26 @@ const redis = REST_URL && REST_TOKEN ? new Redis({ url: REST_URL, token: REST_TO
 const movedKey = (id) => `sudoku-coach:moved:${id}`;
 const DIGEST_SUBS_KEY = "sudoku-coach:digest-subs";   // owned by api/digest.js
 const isProfileId = (v) => typeof v === "string" && /^[0-9a-f]{16}$/.test(v);
+
+// A deleted profile is closed the same way, for the same reason. Its data is set aside rather than
+// destroyed, so a mistake can be put right from the store's console for a while, then it expires.
+const TRASH_SECONDS = 30 * 24 * 60 * 60;
+async function deleteProfile(id) {
+  if (!(await redis.exists(movedKey(id)))) {
+    const keys = Object.keys(COLLECTIONS).filter((c) => c !== "share").map((c) => `${COLLECTIONS[c]}:${id}`);
+    const there = await Promise.all(keys.map((k) => redis.exists(k)));
+    const tx = redis.multi();
+    tx.set(movedKey(id), { deleted: true, at: Date.now() });
+    keys.forEach((k, i) => { if (there[i]) { tx.rename(k, `trash:${k}`); tx.expire(`trash:${k}`, TRASH_SECONDS); } });
+    await tx.exec();
+  }
+  try {
+    const subs = await redis.get(DIGEST_SUBS_KEY);
+    if (Array.isArray(subs) && subs.some((s) => s.profile === id)) await redis.set(DIGEST_SUBS_KEY, subs.filter((s) => s.profile !== id));
+  } catch (err) {
+    console.error("couldn't cancel the deleted profile's digest", err);
+  }
+}
 
 async function moveProfile(from, to) {
   const kinds = Object.keys(COLLECTIONS).filter((c) => c !== "share");
@@ -105,6 +127,18 @@ export default async function handler(req, res) {
     }
   }
 
+  if (req.query.action === "delete") {
+    if (req.method !== "POST") { res.setHeader("Allow", "POST"); return res.status(405).json({ error: "Method not allowed" }); }
+    const { id } = req.body || {};
+    if (!isProfileId(id)) return res.status(400).json({ error: "A profile id is needed" });
+    try {
+      await deleteProfile(id);
+      return res.status(200).json({ ok: true });
+    } catch (err) {
+      return res.status(502).json({ error: err?.message || "Storage error" });
+    }
+  }
+
   // An unknown name used to fall through to the library key, so a single typo in a collection name
   // would have a write quietly overwrite the saved puzzles. Name one that exists or get a 400.
   const requested = req.query.collection == null ? "library" : String(req.query.collection);
@@ -119,13 +153,13 @@ export default async function handler(req, res) {
 
   // Share codes travel in the same parameter but aren't profiles, so they never move.
   const mayMove = isProfileId(profile) && requested !== "share";
-  const gone = () => res.status(410).json({ error: "This profile has a new passphrase", moved: true });
+  const gone = (mark) => res.status(410).json(mark && mark.deleted ? { error: "This profile was deleted", deleted: true } : { error: "This profile has a new passphrase", moved: true });
 
   try {
     if (req.method === "GET") {
       // The SDK auto-deserializes JSON values, so this is already an array.
       const [games, moved] = mayMove ? await redis.mget(KEY, movedKey(profile)) : [await redis.get(KEY)];
-      if (moved) return gone();
+      if (moved) return gone(moved);
       return res.status(200).json({ games: Array.isArray(games) ? games : [] });
     }
 
@@ -134,7 +168,8 @@ export default async function handler(req, res) {
       if (!Array.isArray(games)) {
         return res.status(400).json({ error: "`games` must be an array" });
       }
-      if (mayMove && (await redis.exists(movedKey(profile)))) return gone();
+      const moved = mayMove && (await redis.get(movedKey(profile)));
+      if (moved) return gone(moved);
       await redis.set(KEY, games); // SDK serializes the array to JSON.
       return res.status(200).json({ ok: true, count: games.length });
     }

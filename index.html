@@ -664,6 +664,7 @@
       #profileMerge .pick { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; margin-bottom: 12px; }
       .profile-modal #profileMerge label { flex-direction: row; align-items: flex-start; gap: 10px; margin: 0; padding: 7px 0; color: var(--text); }
       #profileMerge input { width: auto; flex: none; margin: 3px 0 0; }
+      #profileMerge button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
       #profileMerge .k { color: var(--muted); font-size: 0.82rem; }
       #passMove .err { color: var(--bad); }
       #profileLink { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 0.9rem; }
@@ -2928,7 +2929,9 @@
       }
       function renderProfileMsg() {
         const shown = profile && shownName() !== profile.name ? `, shown here as “${shownName()}”` : "";
-        document.getElementById("profileMsg").textContent = profile && cloudMoved
+        document.getElementById("profileMsg").textContent = profile && cloudMoved === "deleted"
+          ? `“${profile.name}” (profile code ${profileCode()}) was deleted on another device, so this one has stopped syncing. Switch to another profile, or sign in to one below. Games that only this device has stay here, and can be merged in afterwards.`
+          : profile && cloudMoved
           ? `“${profile.name}” (profile code ${profileCode()}) was given a new passphrase on another device, so this one has stopped syncing. Sign in below with the new passphrase. Any games that only this device has stay here, and can be merged in afterwards.`
           : profile
           ? `Signed in as “${profile.name}”${shown} (profile code ${profileCode()}). Your history, stats, and saved games are kept under this profile and synced across devices that use the same name and passphrase. If another device shows a different code, it's on a different profile — link it from here, or sign in there with exactly the same name and passphrase.`
@@ -2955,7 +2958,7 @@
         profileConfirm.scrollIntoView({ block: "nearest" });
       }
       function sayProfile(html) { profileConfirm.innerHTML = html; profileConfirm.hidden = false; profileConfirm.scrollIntoView({ block: "nearest" }); }
-      function movedNote(who, code) { return `<b>${who} (${code}) has a new passphrase.</b> Its games moved with it. Sign in with the new passphrase, or use a new device link.`; }
+      function movedNote(who, code, how) { return how === "deleted" ? `<b>${who} (${code}) was deleted.</b> To start again under this name, choose a different passphrase.` : `<b>${who} (${code}) has a new passphrase.</b> Its games moved with it. Sign in with the new passphrase, or use a new device link.`; }
       // Any name and passphrase make a valid id, so a typo used to open a new, empty profile without a
       // word, and the history looked lost. Nothing is entered now until it's known what's there: a
       // profile with no games, or a second one under the name you're already using, is asked about.
@@ -2981,7 +2984,7 @@
         if (check !== profileCheck) return;
         profileSaveBtn.disabled = false; profileSaveBtn.textContent = "Sign in";
         const next = { name, id }, who = `“${esc(name)}”`, code = `code ${id.slice(0, 6)}`;
-        if (found.moved) return sayProfile(movedNote(who, code));
+        if (found.moved) return sayProfile(movedNote(who, code, found.moved));
         const typed = pass.trim() ? "that passphrase" : "no passphrase";
         const sameName = profile && profile.name.trim().toLowerCase() === name.toLowerCase();
         if (!found.any && !found.sure) {
@@ -3018,7 +3021,7 @@
         say("Checking the link…");
         const found = await profileHolds(next.id);
         if (check !== profileCheck) return;
-        if (found.moved) return say(movedNote(who, code));
+        if (found.moved) return say(movedNote(who, code, found.moved));
         const now = localHoldings(profile ? profile.id : "");
         const holds = found.any ? `It has ${describeGames(found)}.` : found.sure
           ? "It has no games in the cloud yet. If the other device shows some, check that it's syncing first."
@@ -3060,11 +3063,13 @@
       function holdings(stats, saved) {
         return { played: stats.length, saved: saved.length, last: stats.reduce((m, g) => Math.max(m, (g && (g.finishedAt || g.startedAt)) || 0), 0) };
       }
+      // Why the cloud closed an id: "deleted", or "moved" to a new passphrase.
+      async function goneHow(r) { try { return (await r.json()).deleted ? "deleted" : "moved"; } catch { return "moved"; } }
       async function cloudHoldings(id) {
         const get = async (c) => {
           const r = await fetch(`/api/games?collection=${c}${id ? `&profile=${encodeURIComponent(id)}` : ""}`, { cache: "no-store" });
           if (r.status === 501) return [];   // no store connected: this device's copy is all there is
-          if (r.status === 410) { moved = true; return []; }
+          if (r.status === 410) { moved = await goneHow(r); return []; }
           if (!r.ok) throw new Error("HTTP " + r.status);
           return (await r.json()).games || [];
         };
@@ -3081,7 +3086,7 @@
         const h = {
           played: Math.max(here.played, cloud ? cloud.played : 0), saved: Math.max(here.saved, cloud ? cloud.saved : 0),
           last: Math.max(here.last, cloud ? cloud.last : 0), sure: !!cloud,
-          moved: !!(cloud && cloud.moved),   // given a new passphrase: nothing can be read or saved under this id now
+          moved: cloud ? cloud.moved : false,   // given a new passphrase, or deleted: nothing can be read or saved under this id now
         };
         h.any = !!(h.played || h.saved || (cloud && cloud.active));
         return h;
@@ -3122,9 +3127,9 @@
           box.hidden = show.length < 2 && !profile;   // Guest alone has nothing to tell apart
           box.innerHTML = `<h3>Profiles on this device</h3>` + show.map((x) => `<div class="pf-row" data-id="${x.id}">
             <div><div class="pf-name">${esc(x.shown || "Unnamed profile")}${x.id ? ` <span class="k">code ${x.id.slice(0, 6)}</span>` : ""}</div>
-            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.moved ? " · on this device only, from before the passphrase changed" : x.h.sure ? "" : " · couldn't check the cloud"}</div>
+            <div class="k">${describeGames(x.h)}${x.checking ? " · checking…" : x.h.moved ? (x.h.moved === "deleted" ? " · on this device only, deleted from the cloud" : " · on this device only, from before the passphrase changed") : x.h.sure ? "" : " · couldn't check the cloud"}</div>
             ${x.name && x.shown !== x.name ? `<div class="k">${x.id ? "Signs in as" : "Originally"} “${esc(x.name)}”</div>` : ""}
-            <button class="pf-rename" data-rename="${x.id}" aria-label="Rename ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Rename</button>${x.id !== current && profile && !cloudMoved && x.h.played ? `<button class="pf-rename pf-merge" data-merge="${x.id}" aria-label="Merge games from ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Merge games in</button>` : ""}</div>
+            <button class="pf-rename" data-rename="${x.id}" aria-label="Rename ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Rename</button>${x.id !== current && profile && !cloudMoved && x.h.played ? `<button class="pf-rename pf-merge" data-merge="${x.id}" aria-label="Merge games from ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Merge games in</button>` : ""}${x.id && x.id !== current && !x.checking && x.h.sure ? `<button class="pf-rename pf-merge" data-delete="${x.id}" aria-label="Delete ${esc(x.shown || "profile")} ${x.id.slice(0, 6)}">Delete</button>` : ""}</div>
             ${x.id === current ? `<span class="k">In use</span>` : x.h.moved ? "" : `<button data-use="${x.id}" aria-label="Switch to ${esc(x.shown || "profile")}${x.id ? " " + x.id.slice(0, 6) : ""}">Switch</button>`}</div>`).join("");
           box.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => {
             const row = rows.find((x) => x.id === b.dataset.use);
@@ -3133,6 +3138,7 @@
             const name = row.name || row.shown || (prompt("What should this profile be called on this device?", profile ? profile.name : "") || "").trim();
             if (name) switchProfile({ name, id: row.id });
           }));
+          box.querySelectorAll("[data-delete]").forEach((b) => (b.onclick = () => { const row = rows.find((x) => x.id === b.dataset.delete); openDelete(row.id, row.shown || "Unnamed profile"); }));
           box.querySelectorAll("[data-merge]").forEach((b) => (b.onclick = () => { const row = rows.find((x) => x.id === b.dataset.merge); openMerge(row.id, row.shown || "Unnamed profile"); }));
           box.querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => edit(rows.find((x) => x.id === b.dataset.rename))));
         };
@@ -3268,6 +3274,61 @@
           if (also && also.checked) { add("library", STORE_KEY, plan.library); add("abandoned", ABANDON_KEY, plan.abandoned); }
           renderLibrary(); if (!statsEl.hidden) renderStats();
           show(`<p role="status">Done. ${picked.length ? `${countOf(picked.length, "game")} added. ` : ""}${into} now has ${countOf(lsGet(STATS_KEY).length, "game")}.${cloudOn || cloudUnconfigured ? "" : " They'll upload when this device is back online."}</p><div class="actions"><button data-act="close" class="primary">Close</button></div>`);
+        };
+      }
+      // ---- deleting a profile ----
+      // Everywhere, not just here: taken off this device alone it would still be open to anyone who
+      // can sign in to it. Never the one in use, and never Guest, which belongs to every visitor.
+      async function openDelete(id, name) {
+        closeMerge();
+        const run = mergeRun, who = `“${esc(name)}” (${id.slice(0, 6)})`, mine = `“${esc(shownName())}”${profile ? ` (${profileCode()})` : ""}`;
+        document.getElementById("profileList").style.display = "none";
+        mergeBox.hidden = false;
+        const show = (html) => {
+          mergeBox.innerHTML = `<h3>Delete ${who}</h3>${html}`;
+          mergeBox.querySelectorAll('[data-act="close"]').forEach((b) => (b.onclick = () => { closeMerge(); renderProfileList(); }));
+          mergeBox.scrollIntoView({ block: "nearest" });
+        };
+        show(`<p role="status">Checking what would be lost…</p>`);
+        let src, plan, mail = false;
+        try {
+          await syncStores({ retry: true });
+          if (profile && !cloudUnconfigured && (!cloudOn || syncMissed.length || writeTrouble().length)) throw new Error("not in step");
+          src = await readProfileGames(id); plan = planMerge(src);
+        } catch {
+          if (run === mergeRun) show(`<p role="status">The cloud didn't answer, so there's no telling what would be lost. Nothing was deleted. Try again in a moment.</p><div class="actions"><button data-act="close">Close</button></div>`);
+          return;
+        }
+        try { mail = !!(await (await fetch(`/api/digest?status=1&profile=${id}`, { cache: "no-store" })).json()).subscribed; } catch {}
+        if (run !== mergeRun) return;
+        const lost = [plan.games.length && countOf(plan.games.length, "game"), plan.library.length && countOf(plan.library.length, "saved puzzle"), plan.abandoned.length && countOf(plan.abandoned.length, "unfinished game")].filter(Boolean);
+        const tally = !src.stats.length && !lost.length ? "It has no games."
+          : lost.length ? `<b>${lost.join(", ")} in it ${lost.length === 1 && lost[0].startsWith("1 ") ? "isn't" : "aren't"} in ${mine}.</b> To keep ${lost.length === 1 && lost[0].startsWith("1 ") ? "it" : "them"}, cancel and use Merge games in first.`
+          : `${src.stats.length === 1 ? "Its 1 game is" : `All ${src.stats.length} of its games are`} also in ${mine}, so none will be lost.`;
+        show(`<p>${tally}</p><p>This deletes ${who} on every device, and nobody can sign in to it again.${mail ? ` Its weekly email stops too. You can turn that on for ${mine} in Settings.` : ""}</p>
+          <p role="alert" data-err hidden></p>
+          <div class="actions"><button data-act="close">Cancel</button><button data-act="delete" class="danger">Delete profile</button></div>`);
+        const go = mergeBox.querySelector('[data-act="delete"]');
+        go.onclick = async () => {
+          go.disabled = true; go.textContent = "Deleting…";
+          try {
+            const r = await fetch("/api/games?action=delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+            if (!r.ok && r.status !== 501) throw new Error("HTTP " + r.status);
+          } catch {
+            if (run !== mergeRun) return;
+            const err = mergeBox.querySelector("[data-err]");
+            err.textContent = "Couldn't reach the cloud to confirm the delete. Try again."; err.hidden = false;
+            go.disabled = false; go.textContent = "Delete profile";
+            return;
+          }
+          const keys = [];
+          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ""; if (k.startsWith("sudoku-coach:") && k.endsWith(":" + id)) keys.push(k); }
+          keys.forEach((k) => localStorage.removeItem(k));
+          const names = profileNames(), labels = profileLabels();
+          delete names[id]; delete labels[id];
+          try { localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify(names)); localStorage.setItem(PROFILE_LABELS_KEY, JSON.stringify(labels)); } catch {}
+          if (run !== mergeRun) return;
+          show(`<p role="status">${who} is deleted.</p><div class="actions"><button data-act="close" class="primary">Close</button></div>`);
         };
       }
       // ---- giving a profile a new passphrase ----
@@ -4152,7 +4213,8 @@
           else rows.push(`<span class="k">Uploads OK${cloudWrite.stats && cloudWrite.stats.bytes ? ` · history payload ${cloudWrite.stats.bytes < 1024 ? "<1" : Math.round(cloudWrite.stats.bytes / 1024)} KB` : ""}.</span>`);
           rows.push(`<span class="k">Both devices must show the <b>same code</b> above — signing in under the same name with a different passphrase is a different namespace, and Guest is its own. Last sync${syncAgo() || ": not yet this session"}.</span>`);
         } else if (lib.status === 410) {
-          rows.push(`<b>This profile has a new passphrase.</b> <span class="k">It was changed on another device, so this one has stopped syncing. Sign in again with the new passphrase (⚙ → Playing as).</span>`);
+          if (cloudMoved === "deleted") rows.push(`<b>This profile was deleted.</b> <span class="k">It was deleted on another device, so this one has stopped syncing. Choose another profile (⚙ → Playing as).</span>`);
+          else rows.push(`<b>This profile has a new passphrase.</b> <span class="k">It was changed on another device, so this one has stopped syncing. Sign in again with the new passphrase (⚙ → Playing as).</span>`);
         } else if (lib.status === 0) {
           rows.push(`<b>Couldn't reach the sync API.</b> <span class="k">${esc(lib.err || "network error")} — the device may be offline, or the deployment may not be serving <code>/api/games</code>.</span>`);
         } else {
@@ -4733,23 +4795,27 @@
       }
       // `cloudUnconfigured` separates "this deployment has no store connected" (501 — nothing to retry)
       // from "the request failed" (offline, blip — worth retrying, see syncStores).
-      // `cloudMoved`: another device gave this profile a new passphrase, so this id is closed for good.
+      // `cloudMoved`: another device gave this profile a new passphrase ("moved") or deleted it
+      // ("deleted"), so this id is closed for good.
       let cloudOn = false, cloudUnconfigured = false, cloudMoved = false;
-      function profileMovedAway() {
+      function profileMovedAway(how) {
         cloudOn = false;
         if (cloudMoved) return;
-        cloudMoved = true;
+        cloudMoved = how;
         for (const c of Object.keys(cloudQueue)) delete cloudQueue[c];
         updateSyncStatus();
         if (!profileModal.hidden) { renderProfileMsg(); renderPassMove(); renderProfileList(); document.getElementById("linkMake").hidden = true; }
         if (!solving) tellMoved();
       }
-      function tellMoved() { showExplain("This profile has a new passphrase", "It was changed on another device, so this one has stopped syncing. Sign in with the new passphrase to carry on. Games on this device are still here.", "info", { label: "Sign in", onClick: openProfile }); }
+      function tellMoved() {
+        if (cloudMoved === "deleted") return showExplain("This profile was deleted", "It was deleted on another device, so this one has stopped syncing. Switch to another profile to carry on. Games on this device are still here.", "info", { label: "Choose a profile", onClick: openProfile });
+        showExplain("This profile has a new passphrase", "It was changed on another device, so this one has stopped syncing. Sign in with the new passphrase to carry on. Games on this device are still here.", "info", { label: "Sign in", onClick: openProfile });
+      }
       async function cloudLoad(collection) {
         const id = profile ? profile.id : "";
         const r = await fetch(`/api/games?collection=${collection}${profileParam()}`);
         if (id !== (profile ? profile.id : "")) throw new Error("profile changed");   // an answer about the id it just moved off
-        if (r.status === 410) { profileMovedAway(); return null; }
+        if (r.status === 410) { profileMovedAway(await goneHow(r)); return null; }
         if (r.status === 501) { cloudOn = false; cloudUnconfigured = true; return null; }
         if (!r.ok) throw new Error("sync unavailable");
         cloudOn = true; cloudUnconfigured = false;
@@ -4807,7 +4873,7 @@
           const body = JSON.stringify({ games: payload });
           w.bytes = body.length;
           const r = await fetch(`/api/games?collection=${collection}${profileParam()}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
-          if (r.status === 410 && id === (profile ? profile.id : "")) { profileMovedAway(); return; }
+          if (r.status === 410 && id === (profile ? profile.id : "")) { profileMovedAway(await goneHow(r)); return; }
           if (!r.ok) throw new Error("HTTP " + r.status);
           cloudRetry[collection] = 0;
           w.failing = false; w.error = ""; w.lastOkAt = Date.now(); w.count = payload.length;
@@ -4847,7 +4913,7 @@
       }
       function updateSyncStatus() {
         const el = document.getElementById("syncStatus"); if (!el) return;
-        if (cloudMoved) { el.textContent = "⚠ This profile has a new passphrase. Tap to sign in"; el.classList.add("off"); el.classList.remove("on"); return; }
+        if (cloudMoved) { el.textContent = cloudMoved === "deleted" ? "⚠ This profile was deleted. Tap to choose another" : "⚠ This profile has a new passphrase. Tap to sign in"; el.classList.add("off"); el.classList.remove("on"); return; }
         if (!syncChecked) { el.textContent = "Checking sync…"; el.classList.remove("on", "off"); return; }
         if (cloudOn) {
           // Reads working while writes fail is the case that looks healthy and isn't — say it plainly
