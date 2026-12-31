@@ -334,6 +334,20 @@ answer.
     of trusting the clue count or the source's label. The rating (and the
     hardest step it found) shows in the **"Ready to start?" popup** with a
     one-tap **Use** button to apply it to the puzzle's difficulty.
+  - **Your training plan.** The top of the **Practice** tab, also reached from
+    **Train the shaded ones** under the averages table in Stats. It takes the
+    techniques shaded there (the two costing you the most time at each
+    difficulty), costliest per game first, and gives each one what to focus on,
+    the question to ask yourself and the habit to drop. Full houses, naked
+    singles and hidden singles also get **coached rounds** of ten short boards:
+    read one spot, narrow the search, then search the whole board. Whole-board
+    rounds mix in up to four boards from your own slowest moves with that
+    technique, and their goal is a quarter off your slowest average for it. Every
+    answer explains the reasoning, right or wrong, and a correct digit found by a
+    different technique isn't counted as a slip. A round is passed with eight of
+    ten right first time inside the goal. Other techniques point at the worked
+    example and the drills below. Rounds never touch your game or your stats;
+    their results stay on the device, per profile.
   - **Technique trainer.** A **Practice** tab in the Game library lets you
     drill one technique at a time — hidden singles, pointing pairs, naked and
     hidden pairs/triples, X-wings, XY/XYZ-wings, swordfish. Each drill loads a
