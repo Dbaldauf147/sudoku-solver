@@ -222,8 +222,8 @@ answer.
       where you stall and what it costs. Tapping a difficulty in the legend
       hides it from both this chart and the per-move one.
 
-    **Autopilot** names the stretch of each difficulty you can stop worrying
-    about: the longest run of a game (at least 15% of it) where 85% of your
+    **Autopilot** names the closing moves of each difficulty you can stop worrying
+    about: the longest run up to the finish (at least 15% of a game) where 85% of your
     moves come in under three-quarters of your average move time, read from
     your last 20 solves and needing at least 5. It's shaded on a game's
     time-per-move chart and its moves are faded in the timeline, and the whole
